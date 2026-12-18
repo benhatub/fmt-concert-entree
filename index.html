@@ -3,23 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Entrée Concert pour Fardati</title>
+<title>Concert pour Fardati · Billetterie</title>
 <meta name="theme-color" content="#0F5F56">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Entrée FMT">
+<meta name="apple-mobile-web-app-title" content="Billets FMT">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
 <style>
-:root{--bg:#f2f7f6;--card:#fff;--ink:#0f2724;--quiet:#5a6f6c;--line:#d6e4e2;--teal:#009999;--deep:#0F5F56;--gold:#F2C14E;--ok:#1f9d55;--bad:#d63b3b;--warn:#d98a00;color-scheme:light}
+:root{--bg:#f2f7f6;--card:#fff;--ink:#0f2724;--quiet:#5a6f6c;--line:#d6e4e2;--teal:#009999;--deep:#0F5F56;--gold:#F2C14E;--ok:#1f9d55;--bad:#d63b3b;--warn:#d98a00;--vip:#7b3fc4;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#0b1716;--card:#12221f;--ink:#eaf4f2;--quiet:#93aaa6;--line:#24403b;color-scheme:dark}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Poppins,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;min-height:48px;border-radius:14px;border:0;padding:0 18px;font-weight:600}
+button:disabled{opacity:.5}
 input,select{min-height:48px;font-size:16px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);padding:0 12px;width:100%}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .wrap{max-width:760px;margin:0 auto;padding:0 16px}
@@ -29,12 +30,14 @@ input,select{min-height:48px;font-size:16px;border-radius:12px;border:1.5px soli
 .btn.gold{background:var(--gold);color:#3a2a00}
 .btn.ghost{background:transparent;border:1.5px solid var(--line)}
 .btn.danger{background:transparent;color:var(--bad);border:1.5px solid var(--bad)}
+.btn.wide{width:100%}
 .card{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:16px}
-h2{font-size:19px;margin:22px 0 10px}
+h2{font-size:19px;margin:24px 0 10px}
 label.f{font-size:14px;color:var(--quiet);display:block;margin-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.mt{margin-top:12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* écran de connexion */
 #login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--deep);color:#fff;padding:24px}
 #login .box{width:100%;max-width:380px;text-align:center}
 #login img{width:96px;height:96px}
@@ -45,74 +48,74 @@ label.f{font-size:14px;color:var(--quiet);display:block;margin-bottom:4px}
 #login button{width:100%;min-height:56px;font-size:18px}
 #loginErr{color:var(--gold);min-height:24px;margin-top:10px;font-weight:600}
 
-/* en-tête */
-header{background:var(--deep);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 0 0}
+header{background:var(--deep);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 0 0;position:sticky;top:0;z-index:20}
 .top{display:flex;align-items:center;gap:10px}
-.top img{width:40px;height:40px}
-.top h1{font-size:18px;line-height:1.15;margin:0;flex:1}
+.top img{width:38px;height:38px}
+.top h1{font-size:17px;line-height:1.15;margin:0;flex:1}
 .top h1 small{display:block;font-size:12.5px;font-weight:400;opacity:.8}
 .net{font-size:13px;display:flex;align-items:center;gap:6px;white-space:nowrap}
 .net i{width:10px;height:10px;border-radius:50%;background:var(--warn)}
 .net.on i{background:#3ddc84}.net.off i{background:var(--bad)}
-.count{display:flex;align-items:baseline;gap:10px;margin:12px 0 8px}
-.count b{font-size:56px;line-height:1;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
-.count span{font-size:15px;opacity:.9}
-.bar{height:8px;background:rgba(255,255,255,.15);border-radius:8px;overflow:hidden}
-.bar div{height:100%;width:0;background:var(--gold);transition:width .4s}
-nav{display:flex;gap:2px;margin-top:12px}
-nav a{flex:1;text-align:center;color:#fff;text-decoration:none;padding:12px 2px;font-weight:600;font-size:14.5px;border-radius:14px 14px 0 0;opacity:.75}
+nav{display:flex;gap:2px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+nav a{flex:1 0 auto;text-align:center;color:#fff;text-decoration:none;padding:11px 10px;font-weight:600;font-size:14px;border-radius:14px 14px 0 0;opacity:.75}
 nav a.on{background:var(--bg);color:var(--ink);opacity:1}
 
-main section{display:none;padding:18px 0 48px}main section.on{display:block}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-
-/* entrée */
-.scanBtn{width:100%;min-height:96px;font-size:22px;border-radius:20px;background:var(--teal);color:#fff;display:flex;align-items:center;justify-content:center;gap:12px}
-.scanBtn svg{width:34px;height:34px}
-.manual{display:flex;gap:10px;margin-top:14px}
-#code{font-size:30px;font-weight:700;letter-spacing:.15em;text-align:center;min-height:60px;flex:1}
-.manual button{min-height:60px}
-.chk{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:15.5px;font-weight:500}
-.chk input{width:26px;height:26px;min-height:0;accent-color:var(--gold)}
-#res{margin-top:14px;border-radius:18px;padding:16px;text-align:center;background:var(--card);border:1.5px solid var(--line)}
-#res b{display:block;font-size:26px;line-height:1.15}
-#res span{display:block;margin-top:4px;font-size:15px}
-#res.ok,.flash.ok{background:var(--ok);border-color:var(--ok);color:#fff}
-#res.bad,.flash.bad{background:var(--bad);border-color:var(--bad);color:#fff}
-#res.warn,.flash.warn{background:var(--warn);border-color:var(--warn);color:#fff}
+main section{display:none;padding:18px 0 56px}main section.on{display:block}
+.scanBtn{width:100%;min-height:84px;font-size:20px;border-radius:20px;background:var(--teal);color:#fff;display:flex;align-items:center;justify-content:center;gap:12px}
+.scanBtn svg{width:30px;height:30px}
+.manual{display:flex;gap:10px;margin-top:12px}
+.manual input{font-size:26px;font-weight:700;letter-spacing:.12em;text-align:center;min-height:58px;flex:1;text-transform:uppercase}
+.manual button{min-height:58px}
+.seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+.seg button{background:var(--card);border:2px solid var(--line);min-height:64px;line-height:1.2}
+.seg button small{display:block;font-weight:500;font-size:13px;color:var(--quiet)}
+.seg button.on{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--card))}
+.seg button.on.vip{border-color:var(--vip);background:color-mix(in srgb,var(--vip) 14%,var(--card))}
+.res{margin-top:14px;border-radius:18px;padding:16px;text-align:center;background:var(--card);border:1.5px solid var(--line)}
+.res b{display:block;font-size:25px;line-height:1.15}
+.res span{display:block;margin-top:4px;font-size:15px}
+.res .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.res .acts button{flex:1 1 140px;background:#fff;color:#3a2a00}
+.ok{background:var(--ok)!important;border-color:var(--ok)!important;color:#fff}
+.bad{background:var(--bad)!important;border-color:var(--bad)!important;color:#fff}
+.warn{background:var(--warn)!important;border-color:var(--warn)!important;color:#fff}
+.vipc{background:var(--vip)!important;border-color:var(--vip)!important;color:#fff}
+.tag{display:inline-block;border-radius:99px;padding:0 9px;font-size:12.5px;font-weight:600;background:var(--line);color:var(--ink)}
+.tag.vip{background:var(--vip);color:#fff}.tag.h{background:var(--gold);color:#3a2a00}.tag.s{background:var(--teal);color:#fff}
 ul.log{list-style:none;padding:0;margin:0}
 ul.log li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:15px}
 ul.log li b{font-variant-numeric:tabular-nums}
 .banner{background:#FFF3D1;color:#5a4200;border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:15px}
 .banner a{color:inherit;font-weight:700}
+.big{display:flex;align-items:baseline;gap:10px;margin:4px 0 8px}
+.big b{font-size:48px;line-height:1;font-weight:700;color:var(--teal);font-variant-numeric:tabular-nums}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden}
+.bar div{height:100%;width:0;background:var(--gold);transition:width .4s}
 
-/* scanner plein écran */
-#scanner{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column}
-#scanner video{flex:1;width:100%;height:100%;object-fit:cover}
-#scanner .frame{position:absolute;left:12%;right:12%;top:30%;bottom:30%;border:3px solid rgba(255,255,255,.85);border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
+#scanner{position:fixed;inset:0;background:#000;z-index:50}
+#scanner video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#scanner .frame{position:absolute;left:10%;right:10%;top:28%;bottom:32%;border:3px solid rgba(255,255,255,.85);border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
 #scanner .hint{position:absolute;top:calc(14px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 3px #000}
-#scanner .bottom{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.7))}
-#scanner .bottom .chk{color:#fff;margin:0;flex:1}
-#scanner .count2{position:absolute;top:calc(48px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:var(--gold);font-weight:700;font-size:18px;text-shadow:0 1px 3px #000}
-.flash{position:absolute;left:16px;right:16px;top:34%;border-radius:22px;padding:22px;text-align:center;color:#fff;opacity:0;transform:scale(.96);transition:opacity .15s,transform .15s;pointer-events:none}
-.flash.show{opacity:1;transform:none}
-.flash b{display:block;font-size:34px;line-height:1.1}
-.flash span{display:block;font-size:18px;margin-top:6px}
+#scanner .bottom{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:flex-end;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+#flash{position:absolute;left:16px;right:16px;top:30%;border-radius:22px;padding:20px;text-align:center;color:#fff;opacity:0;transition:opacity .15s;pointer-events:none}
+#flash.show{opacity:1;pointer-events:auto}
+#flash b{display:block;font-size:32px;line-height:1.1}
+#flash span{display:block;font-size:17px;margin-top:6px}
+#flash .acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+#flash .acts button{flex:1 1 140px;background:#fff;color:#3a2a00}
 
-/* paquets / recettes / réglages */
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
 .kpi{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:12px 14px}
 .kpi small{display:block;color:var(--quiet);font-size:13px}
-.kpi b{font-size:22px;font-variant-numeric:tabular-nums}
-.kpi.big{background:var(--deep);border-color:var(--deep);color:#fff;grid-column:1/-1}.kpi.big small{color:#cfe7e3}.kpi.big b{color:var(--gold);font-size:34px}
-.pk{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
-.pk .t{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;font-weight:600}
-.pk .t span{color:var(--quiet);font-weight:500;font-size:14px}
-.pk label{font-size:14px;color:var(--quiet)}
-.pk input[type=checkbox]{width:26px;height:26px;min-height:0;accent-color:var(--teal)}
-.pk .back{grid-column:1/-1;display:flex;gap:10px;align-items:center;font-size:15px}
-.pk.done{opacity:.6}
+.kpi b{font-size:21px;font-variant-numeric:tabular-nums}
+.kpi.top{background:var(--deep);border-color:var(--deep);color:#fff;grid-column:1/-1}.kpi.top small{color:#cfe7e3}.kpi.top b{color:var(--gold);font-size:34px}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th{text-align:left;font-size:12.5px;color:var(--quiet);font-weight:600;padding:6px 4px;border-bottom:1.5px solid var(--line)}
+td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:middle;font-variant-numeric:tabular-nums}
+td input{min-height:40px}
+.scroll{overflow-x:auto}
+#qrCard{text-align:center}
+#qrCard canvas{width:100%;max-width:340px;border-radius:16px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#102a27;color:#fff;padding:12px 18px;border-radius:14px;font-size:15px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.show{opacity:1}
 </style>
@@ -122,10 +125,10 @@ ul.log li b{font-variant-numeric:tabular-nums}
 <div id="login">
   <div class="box">
     <img src="icons/logo-blanc.png" alt="Fondation Mbae Trambwe">
-    <h1>Entrée du concert</h1>
-    <p>Concert pour Fardati · samedi 2 janvier</p>
+    <h1>Concert pour Fardati</h1>
+    <p>Billetterie et entrée · samedi 2 janvier</p>
     <input id="pin" placeholder="CODE" maxlength="12" autocomplete="off" autocapitalize="characters" aria-label="Code d'accès de l'équipe">
-    <input id="devName" class="name" placeholder="Votre nom ou « Téléphone 1 »" aria-label="Nom de ce téléphone">
+    <input id="devName" class="name" placeholder="Votre nom" aria-label="Votre nom">
     <button id="loginBtn" class="btn gold">Entrer</button>
     <div id="loginErr" role="alert"></div>
   </div>
@@ -136,89 +139,135 @@ ul.log li b{font-variant-numeric:tabular-nums}
   <div class="wrap">
     <div class="top">
       <img src="icons/logo-blanc.png" alt="">
-      <h1>Entrée du concert<small id="who">Concert pour Fardati</small></h1>
+      <h1>Concert pour Fardati<small id="who"></small></h1>
       <div class="net" id="net"><i></i><span id="netTxt">Connexion…</span></div>
     </div>
-    <div class="count"><b id="nIn">0</b><span>entrées sur <span id="nTot">0</span> billets</span></div>
-    <div class="bar"><div id="barIn"></div></div>
     <nav>
-      <a href="#entree" data-v="entree" class="on">Entrée</a>
-      <a href="#paquets" data-v="paquets">Paquets</a>
-      <a href="#recettes" data-v="recettes">Recettes</a>
+      <a href="#vendre" data-v="vendre" class="on">Vendre</a>
+      <a href="#honneur" data-v="honneur">Honneur</a>
+      <a href="#entree" data-v="entree">Entrée</a>
+      <a href="#bilan" data-v="bilan">Bilan</a>
       <a href="#reglages" data-v="reglages">Réglages</a>
     </nav>
   </div>
 </header>
 
 <main class="wrap">
-<section id="v-entree" class="on">
-  <div id="noList" class="banner hidden">Aucune liste de billets importée. <a href="#reglages">Importer le fichier CSV</a></div>
-  <div id="installTip" class="banner hidden"></div>
-  <button class="scanBtn" id="openScan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Scanner les billets</button>
-  <form class="manual" id="f" autocomplete="off">
-    <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="N° 0000" aria-label="Numéro du billet">
+<!-- VENDRE -->
+<section id="v-vendre" class="on">
+  <div id="noList" class="banner hidden">La liste des billets n'est pas encore importée. <a href="#reglages">Importer le fichier CSV</a></div>
+  <div class="seg" id="saleType">
+    <button data-t="prevente" class="on">Prévente<small id="lblPre">2 500 KMF</small></button>
+    <button data-t="vip" class="vip">VIP<small id="lblVip">5 000 KMF</small></button>
+    <button data-t="surplace">Sur place<small id="lblSur">3 000 KMF</small></button>
+  </div>
+  <div class="mt"><label class="f" for="buyer">Nom de l'acheteur (facultatif)</label><input id="buyer" placeholder="Ex. Ahmed Said"></div>
+  <button class="scanBtn mt" data-scan="vendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Scanner le billet vendu</button>
+  <form class="manual" id="fSale" autocomplete="off">
+    <input id="saleCode" inputmode="numeric" maxlength="4" placeholder="N° 0000" aria-label="Numéro du billet vendu">
+    <button class="btn" type="submit">Enregistrer</button>
+  </form>
+  <div class="res" id="saleRes"><b>Prêt</b><span>Choisissez le type, puis scannez ou tapez le numéro du billet.</span></div>
+  <h2>Mes ventes</h2>
+  <div class="kpis">
+    <div class="kpi"><small>Billets vendus</small><b id="myN">0</b></div>
+    <div class="kpi"><small>Argent à remettre</small><b id="mySum">0 KMF</b></div>
+  </div>
+  <ul class="log" id="myLog"><li class="muted">Aucune vente pour l'instant.</li></ul>
+</section>
+
+<!-- HONNEUR -->
+<section id="v-honneur">
+  <p style="margin-top:0">Pour chaque enveloppe reçue : on enregistre la personne et le montant, l'appli crée un code QR à lui envoyer. Le jour du concert, on le scanne à l'entrée.</p>
+  <form id="fH" class="card grid" autocomplete="off">
+    <div style="grid-column:1/-1"><label class="f" for="hName">Nom de la personne</label><input id="hName" required></div>
+    <div><label class="f" for="hAmt">Montant donné (KMF)</label><input id="hAmt" type="number" inputmode="numeric" min="0" required></div>
+    <div><label class="f" for="hPl">Nombre de places</label><input id="hPl" type="number" inputmode="numeric" min="1" value="1"></div>
+    <div><label class="f" for="hTel">Téléphone (facultatif)</label><input id="hTel" inputmode="tel"></div>
+    <div style="align-self:end"><button class="btn wide" type="submit">Enregistrer et créer le QR</button></div>
+  </form>
+  <div id="qrCard" class="card mt hidden">
+    <canvas id="qrCanvas" width="1080" height="1350"></canvas>
+    <div class="grid mt">
+      <button class="btn gold" id="qrShare">Envoyer (WhatsApp…)</button>
+      <button class="btn ghost" id="qrSave">Enregistrer l'image</button>
+    </div>
+  </div>
+  <h2>Invités d'honneur <span class="muted" id="hCount"></span></h2>
+  <input id="hSearch" placeholder="Rechercher un nom" aria-label="Rechercher un invité">
+  <ul class="log mt" id="hList"><li class="muted">Aucun invité d'honneur pour l'instant.</li></ul>
+</section>
+
+<!-- ENTRÉE -->
+<section id="v-entree">
+  <div class="card">
+    <div class="big"><b id="nIn">0</b><span>entrées</span></div>
+    <div class="bar"><div id="barIn"></div></div>
+    <p class="muted" style="margin:8px 0 0" id="inDetail"></p>
+  </div>
+  <button class="scanBtn mt" data-scan="entree"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Scanner à l'entrée</button>
+  <form class="manual" id="fIn" autocomplete="off">
+    <input id="inCode" maxlength="8" placeholder="N° ou code" aria-label="Numéro du billet ou code d'invitation">
     <button class="btn" type="submit">Valider</button>
   </form>
-  <label class="chk"><input type="checkbox" id="here"> Billet vendu ici, à l'entrée</label>
-  <div id="res" aria-live="assertive"><b>Prêt</b><span>Scannez ou tapez le numéro du billet.</span></div>
+  <div class="res" id="inRes"><b>Prêt</b><span>Scannez un billet ou un QR d'invité d'honneur.</span></div>
   <h2>Derniers passages</h2>
-  <ul class="log" id="log"><li class="muted">Aucun passage pour l'instant.</li></ul>
+  <ul class="log" id="inLog"><li class="muted">Aucun passage pour l'instant.</li></ul>
 </section>
 
-<section id="v-paquets">
+<!-- BILAN -->
+<section id="v-bilan">
+  <div class="row" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="muted" id="bilanAt">Chargement…</span><button class="btn ghost" id="bilanRefresh" style="min-height:40px">Actualiser</button></div>
   <div class="kpis">
-    <div class="kpi"><small>Billets vendus</small><b id="kSold">0</b></div>
-    <div class="kpi"><small>Montant attendu</small><b id="kExp">0</b></div>
-    <div class="kpi"><small>Encaissé</small><b id="kCash">0</b></div>
-    <div class="kpi"><small>Reste à encaisser</small><b id="kGap">0</b></div>
+    <div class="kpi top"><small>Total des recettes</small><b id="bTot">0 KMF</b></div>
+    <div class="kpi"><small>Préventes</small><b id="bPre">0</b></div>
+    <div class="kpi"><small>VIP</small><b id="bVip">0</b></div>
+    <div class="kpi"><small>Sur place</small><b id="bSur">0</b></div>
+    <div class="kpi"><small>Honneur (enveloppes)</small><b id="bHon">0</b></div>
+    <div class="kpi"><small>Autres recettes</small><b id="bOth">0</b></div>
+    <div class="kpi"><small>Entrées</small><b id="bIn">0</b></div>
   </div>
-  <p class="muted">Pour chaque paquet de billets : qui l'a, combien de billets sont vendus, combien d'argent est rentré. Tout s'enregistre tout seul.</p>
-  <div id="packs"></div>
-</section>
-
-<section id="v-recettes">
-  <div class="kpis">
-    <div class="kpi big"><small>Total des recettes</small><b id="rTot">0 KMF</b></div>
-    <div class="kpi"><small>Préventes encaissées</small><b id="rPre">0</b></div>
-    <div class="kpi"><small>Ventes à l'entrée</small><b id="rSur">0</b></div>
-    <div class="kpi"><small>Autres recettes</small><b id="rOth">0</b></div>
-  </div>
-  <h2>Ajouter une recette</h2>
+  <h2>Par vendeur</h2>
+  <div class="scroll"><table><thead><tr><th>Vendeur</th><th>Billets</th><th>Montant</th></tr></thead><tbody id="bSellers"></tbody></table></div>
+  <h2>Paquets de 50</h2>
+  <p class="muted">Les ventes se comptent toutes seules. Notez qui a chaque paquet et l'argent remis à la trésorerie.</p>
+  <div class="scroll"><table><thead><tr><th>Paquet</th><th>Responsable</th><th>Vendus</th><th>Montant</th><th>Remis (KMF)</th></tr></thead><tbody id="bPacks"></tbody></table></div>
+  <h2>Autres recettes</h2>
   <form id="fr" class="card grid">
-    <div><label class="f" for="rKind">Type</label><select id="rKind"><option>Quête</option><option>Billet d'honneur</option><option>Mvola</option><option>Don</option><option>Autre</option></select></div>
+    <div><label class="f" for="rKind">Type</label><select id="rKind"><option>Quête</option><option>Mvola</option><option>Don</option><option>Autre</option></select></div>
     <div><label class="f" for="rAmt">Montant (KMF)</label><input id="rAmt" type="number" inputmode="numeric" min="0"></div>
     <div><label class="f" for="rNote">Précision</label><input id="rNote" placeholder="Ex. quête secteur Moroni"></div>
-    <div style="align-self:end"><button class="btn" type="submit" style="width:100%">Ajouter</button></div>
+    <div style="align-self:end"><button class="btn wide" type="submit">Ajouter</button></div>
   </form>
-  <h2>Détail</h2>
-  <ul class="log" id="rList"><li class="muted">Aucune recette ajoutée.</li></ul>
+  <ul class="log mt" id="rList"></ul>
 </section>
 
+<!-- RÉGLAGES -->
 <section id="v-reglages">
-  <h2>Liste des billets</h2>
+  <h2 style="margin-top:0">Liste des billets</h2>
   <div class="card">
     <p id="listInfo" style="margin-top:0">Aucune liste importée.</p>
     <input type="file" id="csv" accept=".csv,text/csv,text/plain" class="hidden">
-    <button class="btn" id="csvBtn" style="width:100%">Importer le fichier CSV des billets</button>
-    <p class="muted" style="margin-bottom:0">Le fichier liste_codes_billets.csv. Une fois importé, il est disponible sur tous les téléphones.</p>
+    <button class="btn wide" id="csvBtn">Importer le fichier CSV des billets</button>
   </div>
-  <h2>Prix et paquets</h2>
+  <h2>Prix</h2>
   <div class="card grid">
-    <div><label class="f" for="pPre">Prix prévente (KMF)</label><input id="pPre" type="number" inputmode="numeric"></div>
-    <div><label class="f" for="pSur">Prix sur place (KMF)</label><input id="pSur" type="number" inputmode="numeric"></div>
-    <div><label class="f" for="packSize">Taille des paquets</label><select id="packSize"><option value="50">50 billets</option><option value="100">100 billets</option></select></div>
+    <div><label class="f" for="pPre">Prévente (KMF)</label><input id="pPre" type="number" inputmode="numeric"></div>
+    <div><label class="f" for="pSur">Sur place (KMF)</label><input id="pSur" type="number" inputmode="numeric"></div>
+    <div><label class="f" for="pVip">VIP (KMF)</label><input id="pVip" type="number" inputmode="numeric"></div>
+    <div><label class="f" for="vipMax">Nombre de places VIP</label><input id="vipMax" type="number" inputmode="numeric"></div>
   </div>
   <h2>Ce téléphone</h2>
   <div class="card">
-    <label class="f" for="dev">Nom affiché dans les passages</label>
+    <label class="f" for="dev">Votre nom (affiché sur vos ventes)</label>
     <input id="dev">
-    <button class="btn ghost" id="installBtn" style="width:100%;margin-top:12px">Installer l'appli sur l'écran d'accueil</button>
-    <button class="btn ghost" id="logout" style="width:100%;margin-top:12px">Se déconnecter de ce téléphone</button>
+    <button class="btn ghost wide mt" id="installBtn">Installer l'appli sur l'écran d'accueil</button>
+    <button class="btn ghost wide mt" id="logout">Se déconnecter de ce téléphone</button>
   </div>
-  <h2>Avant le concert</h2>
+  <h2>Après les essais</h2>
   <div class="card">
-    <p style="margin-top:0">Après vos essais, effacez les entrées de test pour remettre le compteur à zéro. Les paquets, les recettes et la liste des billets ne sont pas touchés.</p>
-    <button class="btn danger" id="resetBtn" style="width:100%">Effacer toutes les entrées</button>
+    <p style="margin-top:0">Efface les entrées et les ventes faites pendant les tests. Les invités d'honneur, les paquets, les autres recettes et la liste des billets ne sont pas touchés.</p>
+    <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
   </div>
 </section>
 </main>
@@ -227,17 +276,14 @@ ul.log li b{font-variant-numeric:tabular-nums}
 <div id="scanner" class="hidden">
   <video id="video" playsinline muted></video>
   <div class="frame"></div>
-  <div class="hint">Placez le code-barres dans le cadre</div>
-  <div class="count2"><span id="nIn2">0</span> entrées</div>
-  <div class="flash" id="flash"><b></b><span></span></div>
-  <div class="bottom">
-    <label class="chk"><input type="checkbox" id="here2"> Vendu à l'entrée</label>
-    <button class="btn gold" id="closeScan">Fermer</button>
-  </div>
+  <div class="hint" id="scanHint">Placez le code dans le cadre</div>
+  <div id="flash"><b></b><span></span><div class="acts"></div></div>
+  <div class="bottom"><button class="btn gold" id="closeScan">Fermer</button></div>
 </div>
 <div id="toast" role="status"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" defer></script>
+<script src="vendor/zxing.min.js" defer></script>
+<script src="vendor/qrcode.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
