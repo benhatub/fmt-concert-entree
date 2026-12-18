@@ -3,7 +3,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/fireba
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, query, where, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, deleteDoc,
-  onSnapshot, runTransaction, writeBatch, getCountFromServer
+  onSnapshot, runTransaction, writeBatch, getCountFromServer, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -15,6 +15,7 @@ const firebaseConfig = {
   appId: '1:957362900243:web:2554c35a26d165caef9ee6'
 };
 const SALT = 'fmt-fardati:';
+const ADM_SALT = 'fmt-admin:';
 const TYPES = {
   prevente: { label: 'Prévente', prix: 'prixPrevente' },
   vip: { label: 'VIP', prix: 'prixVip' },
@@ -46,7 +47,7 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 let EV = ls.get('fmt_ev', null);
 const st = {
-  cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000, vipMax: 30 },
+  cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000 },
   codes: null, online: false,
   mine: new Map(),            // mes ventes
   scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(),
@@ -119,14 +120,18 @@ addEventListener('online', net); addEventListener('offline', () => { st.online =
 /* ---------- lecture des codes ---------- */
 function normalize(raw) {
   const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const h = s.match(/H[A-Z0-9]{5}/);
-  if (h && !/^\d+$/.test(s)) return { kind: 'h', code: h[0] };
+  const v = s.match(/^V(\d{1,3})$/);
+  if (v) return { kind: 't', code: 'V' + v[1].padStart(3, '0') };
+  if (/^H[A-Z0-9]{5}$/.test(s)) return { kind: 'h', code: s };
   const d = s.replace(/\D/g, '');
   if (!d) return null;
   return { kind: 't', code: d.length <= 4 ? pad(d) : d };
 }
 const packOf = code => /^\d+$/.test(code) ? Math.ceil(+code / (+st.cfg.packSize || 50)) : null;
 const known = code => !st.codes || st.codes.has(code);
+const isVip = code => /^V\d{3}$/.test(code);
+const vipTotal = () => st.codes ? [...st.codes].filter(isVip).length : 0;
+const numTotal = () => st.codes ? [...st.codes].filter(c => /^\d+$/.test(c)).length : 1000;
 
 /* ---------- affichage d'un résultat ---------- */
 let pending = null;
@@ -168,26 +173,17 @@ function drawTypes() {
 $('saleType').addEventListener('click', e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
   saleType = b.dataset.t; drawTypes();
-  if (saleType === 'vip') vipLeft().then(n => { if (n !== null) toast(n > 0 ? 'Places VIP restantes : ' + n : 'Attention : toutes les places VIP sont vendues.'); });
 });
-async function vipLeft() {
-  if (!isOnline()) return null;
-  try {
-    const c = await timeout(getCountFromServer(query(C('ventes'), where('type', '==', 'vip'))), 5000);
-    return (+st.cfg.vipMax || 0) - c.data().count;
-  } catch { return null; }
-}
 
 async function sell(raw, opts = {}) {
   const n = normalize(raw); if (!n) return;
   const box = opts.box || 'saleRes';
   if (n.kind === 'h') { showRes(box, 'warn', 'Code d\'invitation', 'Les invitations d\'honneur se gèrent dans l\'onglet Honneur.'); return; }
   const code = n.code;
-  const type = opts.type || saleType;
+  const type = isVip(code) ? 'vip' : (opts.type || saleType);
   if (!known(code)) { showRes(box, 'warn', 'Billet inconnu', 'N° ' + code + ' n\'est pas dans la liste des billets.'); return false; }
   const rec = {
-    code, type, prix: +st.cfg[TYPES[type].prix] || 0, by: devName(),
-    buyer: opts.buyer ?? $('buyer').value.trim(), at: Date.now(), pack: packOf(code)
+    code, type, prix: +st.cfg[TYPES[type].prix] || 0, by: devName(), at: Date.now(), pack: packOf(code)
   };
   const ref = R('ventes', code);
   if (isOnline()) {
@@ -223,13 +219,13 @@ async function conflict(coll, id, rec) {
   } catch {}
 }
 $('fSale').addEventListener('submit', e => { e.preventDefault(); const v = $('saleCode').value; $('saleCode').value = ''; sell(v); });
-$('saleCode').addEventListener('input', () => { if ($('saleCode').value.replace(/\D/g, '').length === 4) $('fSale').requestSubmit(); });
+$('saleCode').addEventListener('input', () => { const v = $('saleCode').value; if (/^\d{4}$/.test(v) || /^V\d{3}$/i.test(v)) $('fSale').requestSubmit(); });
 
 function drawMine() {
   const list = [...st.mine.values()].sort((a, b) => b.at - a.at);
   $('myN').textContent = list.length;
   $('mySum').textContent = kmf(list.reduce((s, v) => s + (+v.prix || 0), 0));
-  $('myLog').innerHTML = list.length ? list.map(v => `<li><span><b>N° ${esc(v.code)}</b> <span class="tag ${v.type === 'vip' ? 'vip' : v.type === 'surplace' ? 's' : ''}">${esc(TYPES[v.type]?.label || v.type)}</span>${v.buyer ? ' · ' + esc(v.buyer) : ''}<br><small class="muted">${dhm(v.at)} · ${kmf(v.prix)}</small></span><button type="button" class="btn danger" style="min-height:40px" data-undo="${esc(v.code)}">Annuler</button></li>`).join('') : '<li class="muted">Aucune vente pour l\'instant.</li>';
+  $('myLog').innerHTML = list.length ? list.map(v => `<li><span><b>N° ${esc(v.code)}</b> <span class="tag ${v.type === 'vip' ? 'vip' : v.type === 'surplace' ? 's' : ''}">${esc(TYPES[v.type]?.label || v.type)}</span><br><small class="muted">${dhm(v.at)} · ${kmf(v.prix)}</small></span><button type="button" class="btn danger" style="min-height:40px" data-undo="${esc(v.code)}">Annuler</button></li>`).join('') : '<li class="muted">Aucune vente pour l\'instant.</li>';
 }
 $('myLog').addEventListener('click', e => {
   const b = e.target.closest('button[data-undo]'); if (!b) return;
@@ -348,7 +344,7 @@ async function enter(raw) {
   if (!v && isOnline()) { try { const s = await timeout(getDoc(R('ventes', code)), 4000); if (s.exists()) { v = s.data(); st.ventes.set(code, v); } } catch {} }
   if (!v) {
     showRes('inRes', 'warn', 'Billet non enregistré', 'N° ' + code + ' n\'a pas été noté comme vendu.', [
-      { label: 'Vendu ici · ' + kmf(st.cfg.prixSurPlace), run: async () => { if (await sell(code, { type: 'surplace', buyer: '', box: 'inRes' }) !== false) admit(code, { type: 'surplace' }); } },
+      { label: 'Vendu ici · ' + kmf(isVip(code) ? st.cfg.prixVip : st.cfg.prixSurPlace), run: async () => { const t = isVip(code) ? 'vip' : 'surplace'; if (await sell(code, { type: t, box: 'inRes' }) !== false) admit(code, { type: t }); } },
       { label: 'Laisser entrer', run: () => admit(code, { type: null, nonVendu: true }) },
       { label: 'Refuser', run: () => showRes('inRes', '', 'Entrée refusée', 'N° ' + code) }
     ]);
@@ -397,7 +393,7 @@ async function enterHonneur(code) {
   if (ok === false && slot < places) enterHonneur(code);
 }
 $('fIn').addEventListener('submit', e => { e.preventDefault(); const v = $('inCode').value; $('inCode').value = ''; enter(v); });
-$('inCode').addEventListener('input', () => { const v = $('inCode').value; if (/^\d{4}$/.test(v) || /^H[A-Z0-9]{5}$/i.test(v)) $('fIn').requestSubmit(); });
+$('inCode').addEventListener('input', () => { const v = $('inCode').value; if (/^\d{4}$/.test(v) || /^H[A-Z0-9]{5}$/i.test(v) || /^V\d{3}$/i.test(v)) $('fIn').requestSubmit(); });
 
 function drawEntree() {
   const n = st.scans.size;
@@ -477,7 +473,7 @@ async function loadBilan() {
     const pre = by('prevente'), vip = by('vip'), sur = by('surplace');
     const hon = h.docs.map(d => d.data()), oth = [...st.rec.values()];
     $('bPre').textContent = pre.length + ' · ' + kmf(sum(pre));
-    $('bVip').textContent = vip.length + '/' + (st.cfg.vipMax || '?') + ' · ' + kmf(sum(vip));
+    $('bVip').textContent = vip.length + (vipTotal() ? '/' + vipTotal() : '') + ' · ' + kmf(sum(vip));
     $('bSur').textContent = sur.length + ' · ' + kmf(sum(sur));
     $('bHon').textContent = hon.length + ' · ' + kmf(sum(hon));
     $('bOth').textContent = kmf(sum(oth));
@@ -496,7 +492,7 @@ async function loadBilan() {
 }
 $('bilanRefresh').addEventListener('click', loadBilan);
 function drawPacks(sold) {
-  const size = +st.cfg.packSize || 50, total = st.codes ? st.codes.size : 1000, n = Math.ceil(total / size);
+  const size = +st.cfg.packSize || 50, total = numTotal(), n = Math.ceil(total / size);
   let html = '';
   for (let i = 1; i <= n; i++) {
     const d = st.packs.get('p' + i) || {}, s = sold.get(i) || { n: 0, m: 0 };
@@ -536,19 +532,45 @@ $('rList').addEventListener('click', e => {
 });
 
 /* ---------- RÉGLAGES ---------- */
-const CFG = [['pPre', 'prixPrevente'], ['pSur', 'prixSurPlace'], ['pVip', 'prixVip'], ['vipMax', 'vipMax']];
+const CFG = [['pPre', 'prixPrevente'], ['pSur', 'prixSurPlace'], ['pVip', 'prixVip']];
 function drawCfg() {
   for (const [id, k] of CFG) if ($(id) !== document.activeElement) $(id).value = st.cfg[k];
   if ($('dev') !== document.activeElement) $('dev').value = devName();
+  $('priceInfo').textContent = 'Prévente ' + kmf(st.cfg.prixPrevente) + ' · Sur place ' + kmf(st.cfg.prixSurPlace) + ' · VIP ' + kmf(st.cfg.prixVip);
   drawTypes();
 }
+$('dev').addEventListener('change', () => { const v = $('dev').value.trim(); if (v) { ls.set('fmt_dev', v); $('who').textContent = v; listenMine(); } });
+
+/* ---------- superviseur ---------- */
+const admKey = () => ls.get('fmt_adm', null);
+function drawAdm() { document.body.classList.toggle('adm-on', !!admKey()); }
+// Chaque écriture réservée passe avec la preuve du code superviseur, vérifiée par les règles Firebase
+async function admWrite(fill) {
+  const k = admKey(); if (!k) throw new Error('no-admin');
+  const b = writeBatch(db);
+  b.set(R('adm', k), { t: serverTimestamp(), by: devName() });
+  fill(b);
+  await timeout(b.commit(), 10000);
+}
+$('fAdm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pin = $('admPin').value.trim().toUpperCase(); if (!pin) return;
+  const k = await sha(ADM_SALT + pin);
+  try {
+    await timeout(setDoc(R('adm', k), { t: serverTimestamp(), by: devName() }), 8000);
+    ls.set('fmt_adm', k); $('admPin').value = ''; drawAdm(); drawCfg(); toast('Mode superviseur activé.');
+  } catch (err) {
+    toast(err.code === 'permission-denied' ? 'Code superviseur incorrect.' : 'Vérification impossible : il faut du réseau.');
+  }
+});
+$('admOff').addEventListener('click', () => { ls.del('fmt_adm'); drawAdm(); toast('Mode superviseur désactivé sur ce téléphone.'); });
 for (const [id, k] of CFG) {
   $(id).addEventListener('change', async () => {
-    st.cfg = { ...st.cfg, [k]: Math.max(0, +$(id).value || 0) }; drawTypes();
-    try { await setDoc(R('config', 'main'), st.cfg, { merge: true }); toast('Enregistré.'); } catch { toast('Non enregistré : vérifiez la connexion.'); }
+    const val = Math.max(0, +$(id).value || 0);
+    try { await admWrite(b => b.set(R('config', 'main'), { [k]: val }, { merge: true })); st.cfg = { ...st.cfg, [k]: val }; drawCfg(); toast('Prix enregistré.'); }
+    catch (err) { $(id).value = st.cfg[k]; toast(err.code === 'permission-denied' ? 'Réservé au superviseur.' : 'Non enregistré : vérifiez la connexion.'); }
   });
 }
-$('dev').addEventListener('change', () => { const v = $('dev').value.trim(); if (v) { ls.set('fmt_dev', v); $('who').textContent = v; listenMine(); } });
 
 $('csvBtn').addEventListener('click', () => $('csv').click());
 $('csv').addEventListener('change', async () => {
@@ -563,11 +585,18 @@ $('csv').addEventListener('change', async () => {
   if (col < 0) col = 0;
   const codes = [...new Set(rows.map(l => normalize((l.split(sep)[col] || '').replace(/"/g, ''))).filter(x => x && x.kind === 't').map(x => x.code))].sort();
   if (!codes.length) { toast('Aucun code trouvé dans ce fichier.'); return; }
+  // on garde les billets déjà importés (ex. liste normale puis liste VIP)
+  const merged = [...new Set([...(st.codes || []), ...codes])].sort();
   try {
-    await setDoc(R('config', 'billets'), { codes, count: codes.length, importedAt: Date.now(), by: devName(), file: file.name });
-    toast(codes.length + ' billets importés.');
-  } catch { toast('Import impossible : vérifiez la connexion.'); }
+    await admWrite(b => b.set(R('config', 'billets'), { codes: merged, count: merged.length, importedAt: Date.now(), by: devName(), file: file.name }));
+    toast(codes.length + ' billets importés (' + merged.length + ' au total).');
+  } catch (err) { toast(err.code === 'permission-denied' ? 'Réservé au superviseur.' : 'Import impossible : vérifiez la connexion.'); }
 });
+function drawList() {
+  const n = numTotal(), v = vipTotal();
+  const txt = st.codes ? n + ' billets normaux' + (v ? ' et ' + v + ' billets VIP' : '') + ' dans la liste.' : 'Aucune liste importée.';
+  $('listInfo').textContent = txt; $('listInfo2').textContent = txt;
+}
 
 let resetArm = 0;
 const RESET_TXT = 'Effacer les entrées et les ventes de test';
@@ -615,7 +644,7 @@ function listenMine() {
 function start() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   $('who').textContent = devName();
-  drawCfg(); drawMine(); drawHon(); drawEntree(); net();
+  drawAdm(); drawCfg(); drawList(); drawMine(); drawHon(); drawEntree(); net();
   onSnapshot(R('config', 'main'), { includeMetadataChanges: true }, s => {
     st.online = !s.metadata.fromCache; net();
     if (s.exists()) { st.cfg = { ...st.cfg, ...s.data() }; drawCfg(); }
@@ -623,7 +652,7 @@ function start() {
   onSnapshot(R('config', 'billets'), s => {
     st.codes = s.exists() ? new Set(s.data().codes || []) : null;
     $('noList').classList.toggle('hidden', !!st.codes);
-    $('listInfo').textContent = st.codes ? st.codes.size + ' billets dans la liste (' + [...st.codes][0] + ' à ' + [...st.codes].at(-1) + ').' : 'Aucune liste importée.';
+    drawList();
   }, () => {});
   listenMine();
   show();

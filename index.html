@@ -28,7 +28,7 @@ input,select{min-height:48px;font-size:16px;border-radius:12px;border:1.5px soli
 .hidden{display:none!important}
 .btn{background:var(--teal);color:#fff}
 .btn.gold{background:var(--gold);color:#3a2a00}
-.btn.ghost{background:transparent;border:1.5px solid var(--line)}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
 .btn.danger{background:transparent;color:var(--bad);border:1.5px solid var(--bad)}
 .btn.wide{width:100%}
 .card{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:16px}
@@ -116,6 +116,11 @@ td input{min-height:40px}
 .scroll{overflow-x:auto}
 #qrCard{text-align:center}
 #qrCard canvas{width:100%;max-width:340px;border-radius:16px}
+footer.cr{text-align:center;font-size:13px;color:var(--quiet);padding:8px 16px calc(24px + env(safe-area-inset-bottom))}
+footer.cr a{color:inherit;font-weight:600}
+#login footer.cr{color:#cfe7e3;padding:20px 0 0}
+.adm-on .adm-hide{display:none!important}
+body:not(.adm-on) .adm{display:none!important}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#102a27;color:#fff;padding:12px 18px;border-radius:14px;font-size:15px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.show{opacity:1}
 </style>
@@ -131,6 +136,7 @@ td input{min-height:40px}
     <input id="devName" class="name" placeholder="Votre nom" aria-label="Votre nom">
     <button id="loginBtn" class="btn gold">Entrer</button>
     <div id="loginErr" role="alert"></div>
+    <footer class="cr">© 2026 <a href="https://linktr.ee/benhatub?utm_source=linktree_profile_share&amp;ltsid=7d5ba265-b61e-42f3-808a-55b8817786f8" target="_blank" rel="noopener">Ben Hatub</a></footer>
   </div>
 </div>
 
@@ -155,19 +161,18 @@ td input{min-height:40px}
 <main class="wrap">
 <!-- VENDRE -->
 <section id="v-vendre" class="on">
-  <div id="noList" class="banner hidden">La liste des billets n'est pas encore importée. <a href="#reglages">Importer le fichier CSV</a></div>
+  <div id="noList" class="banner hidden">La liste des billets n'est pas encore importée par le superviseur.</div>
   <div class="seg" id="saleType">
     <button data-t="prevente" class="on">Prévente<small id="lblPre">2 500 KMF</small></button>
-    <button data-t="vip" class="vip">VIP<small id="lblVip">5 000 KMF</small></button>
     <button data-t="surplace">Sur place<small id="lblSur">3 000 KMF</small></button>
   </div>
-  <div class="mt"><label class="f" for="buyer">Nom de l'acheteur (facultatif)</label><input id="buyer" placeholder="Ex. Ahmed Said"></div>
+  <p class="muted" style="margin:8px 0 0">Les billets VIP sont reconnus tout seuls (<span id="lblVip">5 000 KMF</span>).</p>
   <button class="scanBtn mt" data-scan="vendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Scanner le billet vendu</button>
   <form class="manual" id="fSale" autocomplete="off">
-    <input id="saleCode" inputmode="numeric" maxlength="4" placeholder="N° 0000" aria-label="Numéro du billet vendu">
+    <input id="saleCode" maxlength="5" placeholder="N° 0000 ou V001" aria-label="Numéro du billet vendu">
     <button class="btn" type="submit">Enregistrer</button>
   </form>
-  <div class="res" id="saleRes"><b>Prêt</b><span>Choisissez le type, puis scannez ou tapez le numéro du billet.</span></div>
+  <div class="res" id="saleRes"><b>Prêt</b><span>Choisissez Prévente ou Sur place, puis scannez ou tapez le numéro du billet.</span></div>
   <h2>Mes ventes</h2>
   <div class="kpis">
     <div class="kpi"><small>Billets vendus</small><b id="myN">0</b></div>
@@ -244,33 +249,52 @@ td input{min-height:40px}
 
 <!-- RÉGLAGES -->
 <section id="v-reglages">
-  <h2 style="margin-top:0">Liste des billets</h2>
-  <div class="card">
-    <p id="listInfo" style="margin-top:0">Aucune liste importée.</p>
-    <input type="file" id="csv" accept=".csv,text/csv,text/plain" class="hidden">
-    <button class="btn wide" id="csvBtn">Importer le fichier CSV des billets</button>
-  </div>
-  <h2>Prix</h2>
-  <div class="card grid">
-    <div><label class="f" for="pPre">Prévente (KMF)</label><input id="pPre" type="number" inputmode="numeric"></div>
-    <div><label class="f" for="pSur">Sur place (KMF)</label><input id="pSur" type="number" inputmode="numeric"></div>
-    <div><label class="f" for="pVip">VIP (KMF)</label><input id="pVip" type="number" inputmode="numeric"></div>
-    <div><label class="f" for="vipMax">Nombre de places VIP</label><input id="vipMax" type="number" inputmode="numeric"></div>
-  </div>
-  <h2>Ce téléphone</h2>
+  <h2 style="margin-top:0">Ce téléphone</h2>
   <div class="card">
     <label class="f" for="dev">Votre nom (affiché sur vos ventes)</label>
     <input id="dev">
     <button class="btn ghost wide mt" id="installBtn">Installer l'appli sur l'écran d'accueil</button>
     <button class="btn ghost wide mt" id="logout">Se déconnecter de ce téléphone</button>
   </div>
-  <h2>Après les essais</h2>
+  <h2>Prix</h2>
   <div class="card">
-    <p style="margin-top:0">Efface les entrées et les ventes faites pendant les tests. Les invités d'honneur, les paquets, les autres recettes et la liste des billets ne sont pas touchés.</p>
-    <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
+    <p style="margin:0" id="priceInfo"></p>
+    <p class="muted adm-hide" style="margin:6px 0 0" id="listInfo2"></p>
+  </div>
+  <h2>Supervision</h2>
+  <div class="card adm-hide">
+    <p style="margin-top:0">Les prix, la liste des billets et la remise à zéro sont réservés au superviseur.</p>
+    <form class="manual" id="fAdm" autocomplete="off" style="margin-top:0">
+      <input id="admPin" placeholder="Code superviseur" maxlength="12" autocapitalize="characters" style="font-size:18px;letter-spacing:.1em" aria-label="Code superviseur">
+      <button class="btn" type="submit">Déverrouiller</button>
+    </form>
+  </div>
+  <div class="adm">
+    <div class="card">
+      <p style="margin-top:0"><b>Mode superviseur actif</b> sur ce téléphone.</p>
+      <button class="btn ghost wide" id="admOff">Quitter le mode superviseur</button>
+    </div>
+    <h2>Liste des billets</h2>
+    <div class="card">
+      <p id="listInfo" style="margin-top:0">Aucune liste importée.</p>
+      <input type="file" id="csv" accept=".csv,text/csv,text/plain" class="hidden">
+      <button class="btn wide" id="csvBtn">Importer le fichier CSV des billets</button>
+    </div>
+    <h2>Modifier les prix</h2>
+    <div class="card grid">
+      <div><label class="f" for="pPre">Prévente (KMF)</label><input id="pPre" type="number" inputmode="numeric"></div>
+      <div><label class="f" for="pSur">Sur place (KMF)</label><input id="pSur" type="number" inputmode="numeric"></div>
+      <div><label class="f" for="pVip">VIP (KMF)</label><input id="pVip" type="number" inputmode="numeric"></div>
+    </div>
+    <h2>Après les essais</h2>
+    <div class="card">
+      <p style="margin-top:0">Efface les entrées et les ventes faites pendant les tests. Les invités d'honneur, les paquets, les autres recettes et la liste des billets ne sont pas touchés.</p>
+      <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
+    </div>
   </div>
 </section>
 </main>
+<footer class="cr">© 2026 <a href="https://linktr.ee/benhatub?utm_source=linktree_profile_share&amp;ltsid=7d5ba265-b61e-42f3-808a-55b8817786f8" target="_blank" rel="noopener">Ben Hatub</a></footer>
 </div>
 
 <div id="scanner" class="hidden">
