@@ -57,7 +57,7 @@ header{background:var(--deep);color:#fff;padding:calc(12px + env(safe-area-inset
 .net i{width:10px;height:10px;border-radius:50%;background:var(--warn)}
 .net.on i{background:#3ddc84}.net.off i{background:var(--bad)}
 nav{display:flex;gap:2px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
-nav a{flex:1 0 auto;text-align:center;color:#fff;text-decoration:none;padding:11px 10px;font-weight:600;font-size:14px;border-radius:14px 14px 0 0;opacity:.75}
+nav a{flex:1 0 auto;text-align:center;color:#fff;text-decoration:none;padding:11px 7px;font-weight:600;font-size:13px;border-radius:14px 14px 0 0;opacity:.75}
 nav a.on{background:var(--bg);color:var(--ink);opacity:1}
 
 main section{display:none;padding:18px 0 56px}main section.on{display:block}
@@ -265,7 +265,7 @@ body:not(.adm-on) .adm{display:none!important}
   <div class="card adm-hide">
     <p style="margin-top:0">Les prix, la liste des billets et la remise à zéro sont réservés au superviseur.</p>
     <form class="manual" id="fAdm" autocomplete="off" style="margin-top:0">
-      <input id="admPin" placeholder="Code superviseur" maxlength="12" autocapitalize="characters" style="font-size:18px;letter-spacing:.1em" aria-label="Code superviseur">
+      <input id="admPin" placeholder="Code" maxlength="12" autocapitalize="characters" style="font-size:18px;letter-spacing:.1em" aria-label="Code superviseur">
       <button class="btn" type="submit">Déverrouiller</button>
     </form>
   </div>
