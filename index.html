@@ -164,9 +164,10 @@ body:not(.adm-on) .adm{display:none!important}
   <div id="noList" class="banner hidden">La liste des billets n'est pas encore importée par le superviseur.</div>
   <div class="seg" id="saleType">
     <button data-t="prevente" class="on">Prévente<small id="lblPre">2 500 KMF</small></button>
+    <button data-t="vip" class="vip">VIP<small id="lblVip">5 000 KMF</small></button>
     <button data-t="surplace">Sur place<small id="lblSur">3 000 KMF</small></button>
   </div>
-  <p class="muted" style="margin:8px 0 0">Les billets VIP sont reconnus tout seuls (<span id="lblVip">5 000 KMF</span>).</p>
+  <p class="muted" style="margin:8px 0 0" id="vipInfo"></p>
   <button class="scanBtn mt" data-scan="vendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Scanner le billet vendu</button>
   <form class="manual" id="fSale" autocomplete="off">
     <input id="saleCode" maxlength="5" placeholder="N° 0000 ou V001" aria-label="Numéro du billet vendu">
@@ -224,7 +225,7 @@ body:not(.adm-on) .adm{display:none!important}
 <section id="v-bilan">
   <div class="row" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="muted" id="bilanAt">Chargement…</span><button class="btn ghost" id="bilanRefresh" style="min-height:40px">Actualiser</button></div>
   <div class="kpis">
-    <div class="kpi top"><small>Total des recettes</small><b id="bTot">0 KMF</b></div>
+    <div class="kpi top"><small>Total des recettes (billets + enveloppes d'honneur + autres recettes)</small><b id="bTot">0 KMF</b></div>
     <div class="kpi"><small>Préventes</small><b id="bPre">0</b></div>
     <div class="kpi"><small>VIP</small><b id="bVip">0</b></div>
     <div class="kpi"><small>Sur place</small><b id="bSur">0</b></div>
@@ -233,11 +234,13 @@ body:not(.adm-on) .adm{display:none!important}
     <div class="kpi"><small>Entrées</small><b id="bIn">0</b></div>
   </div>
   <h2>Par vendeur</h2>
+  <p class="muted">Combien de billets chaque personne a vendus et l'argent qu'elle doit remettre.</p>
   <div class="scroll"><table><thead><tr><th>Vendeur</th><th>Billets</th><th>Montant</th></tr></thead><tbody id="bSellers"></tbody></table></div>
   <h2>Paquets de 50</h2>
-  <p class="muted">Les ventes se comptent toutes seules. Notez qui a chaque paquet et l'argent remis à la trésorerie.</p>
+  <p class="muted">Pour suivre les paquets donnés aux vendeurs. Les colonnes Vendus et Montant se remplissent toutes seules quand un billet du paquet est enregistré dans Vendre. Écrivez le nom du responsable du paquet, puis dans Remis l'argent qu'il a déjà donné au trésorier. S'il manque de l'argent, l'appli affiche ce qui reste à récupérer.</p>
   <div class="scroll"><table><thead><tr><th>Paquet</th><th>Responsable</th><th>Vendus</th><th>Montant</th><th>Remis (KMF)</th></tr></thead><tbody id="bPacks"></tbody></table></div>
   <h2>Autres recettes</h2>
+  <p class="muted">Tout l'argent qui ne vient pas d'un billet : quêtes, Mvola, dons…</p>
   <form id="fr" class="card grid">
     <div><label class="f" for="rKind">Type</label><select id="rKind"><option>Quête</option><option>Mvola</option><option>Don</option><option>Autre</option></select></div>
     <div><label class="f" for="rAmt">Montant (KMF)</label><input id="rAmt" type="number" inputmode="numeric" min="0"></div>
@@ -259,7 +262,7 @@ body:not(.adm-on) .adm{display:none!important}
   <h2>Prix</h2>
   <div class="card">
     <p style="margin:0" id="priceInfo"></p>
-    <p class="muted adm-hide" style="margin:6px 0 0" id="listInfo2"></p>
+    <p class="muted" style="margin:6px 0 0" id="listInfo2"></p>
   </div>
   <h2>Supervision</h2>
   <div class="card adm-hide">
@@ -274,11 +277,15 @@ body:not(.adm-on) .adm{display:none!important}
       <p style="margin-top:0"><b>Mode superviseur actif</b> sur ce téléphone.</p>
       <button class="btn ghost wide" id="admOff">Quitter le mode superviseur</button>
     </div>
-    <h2>Liste des billets</h2>
+    <h2>Nombre de billets</h2>
     <div class="card">
-      <p id="listInfo" style="margin-top:0">Aucune liste importée.</p>
+      <div class="grid">
+        <div><label class="f" for="nbB">Billets normaux (0001, 0002…)</label><input id="nbB" type="number" inputmode="numeric" min="0"></div>
+        <div><label class="f" for="nbV">Billets VIP (V001, V002…)</label><input id="nbV" type="number" inputmode="numeric" min="0"></div>
+      </div>
+      <p class="muted" id="listInfo">Aucune liste importée.</p>
       <input type="file" id="csv" accept=".csv,text/csv,text/plain" class="hidden">
-      <button class="btn wide" id="csvBtn">Importer le fichier CSV des billets</button>
+      <button class="btn ghost wide" id="csvBtn">Importer un fichier CSV de billets (facultatif)</button>
     </div>
     <h2>Modifier les prix</h2>
     <div class="card grid">

@@ -47,7 +47,7 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 let EV = ls.get('fmt_ev', null);
 const st = {
-  cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000 },
+  cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000, nbBillets: 1000, nbVip: 0 },
   codes: null, online: false,
   mine: new Map(),            // mes ventes
   scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(),
@@ -128,10 +128,16 @@ function normalize(raw) {
   return { kind: 't', code: d.length <= 4 ? pad(d) : d };
 }
 const packOf = code => /^\d+$/.test(code) ? Math.ceil(+code / (+st.cfg.packSize || 50)) : null;
-const known = code => !st.codes || st.codes.has(code);
 const isVip = code => /^V\d{3}$/.test(code);
-const vipTotal = () => st.codes ? [...st.codes].filter(isVip).length : 0;
-const numTotal = () => st.codes ? [...st.codes].filter(c => /^\d+$/.test(c)).length : 1000;
+const vipTotal = () => +st.cfg.nbVip || 0;
+const numTotal = () => +st.cfg.nbBillets || 0;
+// Un billet est valable s'il est dans la série fixée par le superviseur (ou dans le CSV importé)
+const known = code => {
+  if (st.codes && st.codes.has(code)) return true;
+  if (isVip(code)) { const n = +code.slice(1); return n >= 1 && n <= vipTotal(); }
+  if (/^\d{4}$/.test(code)) { const n = +code; return n >= 1 && n <= numTotal(); }
+  return false;
+};
 
 /* ---------- affichage d'un résultat ---------- */
 let pending = null;
@@ -169,19 +175,31 @@ function drawTypes() {
   $('lblVip').textContent = kmf(st.cfg.prixVip);
   $('lblSur').textContent = kmf(st.cfg.prixSurPlace);
   document.querySelectorAll('#saleType button').forEach(b => b.classList.toggle('on', b.dataset.t === saleType));
+  $('saleCode').placeholder = saleType === 'vip' ? 'N° VIP (ex. 12)' : 'N° 0000';
+  $('vipInfo').textContent = saleType === 'vip' ? (vipTotal() ? 'Billets VIP V001 à V' + String(vipTotal()).padStart(3, '0') + '. Tapez juste le numéro, ex. 12 pour V012.' : 'Le nombre de billets VIP n\'est pas encore fixé par le superviseur.') : 'Les billets VIP scannés sont reconnus tout seuls.';
 }
 $('saleType').addEventListener('click', e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
   saleType = b.dataset.t; drawTypes();
+  if (saleType === 'vip') vipLeft().then(n => { if (n !== null) toast(n > 0 ? 'Billets VIP restants : ' + n : 'Tous les billets VIP sont vendus.'); });
 });
+async function vipLeft() {
+  if (!isOnline() || !vipTotal()) return null;
+  try { const c = await timeout(getCountFromServer(query(C('ventes'), where('type', '==', 'vip'))), 5000); return vipTotal() - c.data().count; }
+  catch { return null; }
+}
 
 async function sell(raw, opts = {}) {
-  const n = normalize(raw); if (!n) return;
   const box = opts.box || 'saleRes';
+  const mode = opts.type || saleType;
+  // En mode VIP, un numéro court (1 à 3 chiffres) désigne un billet VIP : 12 = V012
+  if (mode === 'vip' && /^\s*\d{1,3}\s*$/.test(String(raw))) raw = 'V' + String(raw).trim();
+  const n = normalize(raw); if (!n) return;
+  if (mode === 'vip' && n.kind === 't' && !isVip(n.code)) { showRes(box, 'warn', 'Billet normal', 'N° ' + n.code + ' n\'est pas un billet VIP. Choisissez Prévente ou Sur place.'); return false; }
   if (n.kind === 'h') { showRes(box, 'warn', 'Code d\'invitation', 'Les invitations d\'honneur se gèrent dans l\'onglet Honneur.'); return; }
   const code = n.code;
   const type = isVip(code) ? 'vip' : (opts.type || saleType);
-  if (!known(code)) { showRes(box, 'warn', 'Billet inconnu', 'N° ' + code + ' n\'est pas dans la liste des billets.'); return false; }
+  if (!known(code)) { showRes(box, 'warn', 'Billet inconnu', 'N° ' + code + ' ne fait pas partie des billets prévus.'); return false; }
   const rec = {
     code, type, prix: +st.cfg[TYPES[type].prix] || 0, by: devName(), at: Date.now(), pack: packOf(code)
   };
@@ -219,7 +237,7 @@ async function conflict(coll, id, rec) {
   } catch {}
 }
 $('fSale').addEventListener('submit', e => { e.preventDefault(); const v = $('saleCode').value; $('saleCode').value = ''; sell(v); });
-$('saleCode').addEventListener('input', () => { const v = $('saleCode').value; if (/^\d{4}$/.test(v) || /^V\d{3}$/i.test(v)) $('fSale').requestSubmit(); });
+$('saleCode').addEventListener('input', () => { const v = $('saleCode').value; if ((saleType !== 'vip' && /^\d{4}$/.test(v)) || (saleType === 'vip' && /^\d{3}$/.test(v)) || /^V\d{3}$/i.test(v)) $('fSale').requestSubmit(); });
 
 function drawMine() {
   const list = [...st.mine.values()].sort((a, b) => b.at - a.at);
@@ -337,7 +355,7 @@ async function enter(raw) {
   const n = normalize(raw); if (!n) return;
   if (n.kind === 'h') return enterHonneur(n.code);
   const code = n.code;
-  if (!known(code)) { showRes('inRes', 'warn', 'Billet inconnu', 'N° ' + code + ' n\'est pas dans la liste des billets.'); return; }
+  if (!known(code)) { showRes('inRes', 'warn', 'Billet inconnu', 'N° ' + code + ' ne fait pas partie des billets prévus.'); return; }
   const prev = st.scans.get(code);
   if (prev) { showRes('inRes', 'bad', 'Déjà entré', 'N° ' + code + ' passé à ' + hm(prev.at) + ' · ' + (prev.by || '')); return; }
   let v = st.ventes.get(code);
@@ -532,12 +550,12 @@ $('rList').addEventListener('click', e => {
 });
 
 /* ---------- RÉGLAGES ---------- */
-const CFG = [['pPre', 'prixPrevente'], ['pSur', 'prixSurPlace'], ['pVip', 'prixVip']];
+const CFG = [['pPre', 'prixPrevente'], ['pSur', 'prixSurPlace'], ['pVip', 'prixVip'], ['nbB', 'nbBillets'], ['nbV', 'nbVip']];
 function drawCfg() {
   for (const [id, k] of CFG) if ($(id) !== document.activeElement) $(id).value = st.cfg[k];
   if ($('dev') !== document.activeElement) $('dev').value = devName();
   $('priceInfo').textContent = 'Prévente ' + kmf(st.cfg.prixPrevente) + ' · Sur place ' + kmf(st.cfg.prixSurPlace) + ' · VIP ' + kmf(st.cfg.prixVip);
-  drawTypes();
+  drawTypes(); drawList();
 }
 $('dev').addEventListener('change', () => { const v = $('dev').value.trim(); if (v) { ls.set('fmt_dev', v); $('who').textContent = v; listenMine(); } });
 
@@ -567,7 +585,7 @@ $('admOff').addEventListener('click', () => { ls.del('fmt_adm'); drawAdm(); toas
 for (const [id, k] of CFG) {
   $(id).addEventListener('change', async () => {
     const val = Math.max(0, +$(id).value || 0);
-    try { await admWrite(b => b.set(R('config', 'main'), { [k]: val }, { merge: true })); st.cfg = { ...st.cfg, [k]: val }; drawCfg(); toast('Prix enregistré.'); }
+    try { await admWrite(b => b.set(R('config', 'main'), { [k]: val }, { merge: true })); st.cfg = { ...st.cfg, [k]: val }; drawCfg(); toast('Enregistré.'); }
     catch (err) { $(id).value = st.cfg[k]; toast(err.code === 'permission-denied' ? 'Réservé au superviseur.' : 'Non enregistré : vérifiez la connexion.'); }
   });
 }
@@ -594,7 +612,7 @@ $('csv').addEventListener('change', async () => {
 });
 function drawList() {
   const n = numTotal(), v = vipTotal();
-  const txt = st.codes ? n + ' billets normaux' + (v ? ' et ' + v + ' billets VIP' : '') + ' dans la liste.' : 'Aucune liste importée.';
+  const txt = n + ' billets normaux (0001 à ' + pad(n) + ')' + (v ? ' et ' + v + ' billets VIP (V001 à V' + String(v).padStart(3, '0') + ')' : ', pas encore de billets VIP') + '.' + (st.codes ? ' Plus ' + st.codes.size + ' codes importés par CSV.' : '');
   $('listInfo').textContent = txt; $('listInfo2').textContent = txt;
 }
 
@@ -651,7 +669,6 @@ function start() {
   }, fail);
   onSnapshot(R('config', 'billets'), s => {
     st.codes = s.exists() ? new Set(s.data().codes || []) : null;
-    $('noList').classList.toggle('hidden', !!st.codes);
     drawList();
   }, () => {});
   listenMine();
