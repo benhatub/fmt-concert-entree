@@ -1,6 +1,9 @@
 // Billetterie et entrée du Concert pour Fardati, Fondation Mbae Trambwe
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
+} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, query, where, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, deleteDoc,
   onSnapshot, runTransaction, writeBatch, getCountFromServer, serverTimestamp
@@ -14,21 +17,18 @@ const firebaseConfig = {
   messagingSenderId: '957362900243',
   appId: '1:957362900243:web:2554c35a26d165caef9ee6'
 };
-const SALT = 'fmt-fardati:';
+const EV = '40c6962ab5e2b4cf083076959a984403';
 const ADM_SALT = 'fmt-admin:';
+const USER_SALT = 'fmt-user:';
 const TYPES = {
   prevente: { label: 'Prévente', prix: 'prixPrevente' },
   vip: { label: 'VIP', prix: 'prixVip' },
   surplace: { label: 'Sur place', prix: 'prixSurPlace' }
 };
+const ROLES = { sup: 'Superviseur', vendeur: 'Équipe' };
 const H_ALPHA = 'ACDEFGHJKMNPQRTUVWXY3479';
 
 const $ = id => document.getElementById(id);
-const ls = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
-  del(k) { try { localStorage.removeItem(k); } catch {} }
-};
 const fmt = n => (Math.round(n) || 0).toLocaleString('fr-FR');
 const kmf = n => fmt(n) + ' KMF';
 const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -36,32 +36,35 @@ const dhm = t => new Date(t).toLocaleString('fr-FR', { day: '2-digit', month: '2
 const pad = s => String(s).padStart(4, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const randCode = (len, prefix = '') => prefix + [...crypto.getRandomValues(new Uint8Array(len))].map(x => H_ALPHA[x % H_ALPHA.length]).join('');
 
 async function sha(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
+// Le code personnel sert d'identifiant et de mot de passe : rien d'autre à retenir
+const emailOf = async code => 'u' + (await sha(USER_SALT + code)).slice(0, 24) + '@fmt-fardati.app';
 
 const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 
-let EV = ls.get('fmt_ev', null);
 const st = {
   cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000, nbBillets: 1000, nbVip: 0 },
-  codes: null, online: false,
-  mine: new Map(),            // mes ventes
-  scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(),
-  live: new Set()             // écoutes déjà lancées
+  codes: null, online: false, me: null, uid: null,
+  mine: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
+  live: new Set(), unsubs: []
 };
-const P = (...parts) => ['events', EV, ...parts];
-const R = (...parts) => doc(db, ...P(...parts));
-const C = name => collection(db, ...P(name));
-const devName = () => ls.get('fmt_dev', 'Téléphone') || 'Téléphone';
+const R = (...parts) => doc(db, 'events', EV, ...parts);
+const C = name => collection(db, 'events', EV, name);
+const myName = () => st.me?.name || 'Moi';
+const isSup = () => st.me?.role === 'sup';
 const isOnline = () => navigator.onLine !== false && st.online;
+const denied = e => e && e.code === 'permission-denied';
 
 /* ---------- toast, son ---------- */
 let toastT;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2800); }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3000); }
 let actx;
 function beep(ok) {
   try {
@@ -74,38 +77,60 @@ function beep(ok) {
   try { navigator.vibrate && navigator.vibrate(ok ? 70 : [220, 80, 220]); } catch {}
 }
 
-/* ---------- connexion ---------- */
-$('devName').value = ls.get('fmt_dev', '');
-$('pin').value = '';
+/* ---------- connexion par code personnel ---------- */
 async function login() {
-  const pin = $('pin').value.trim().toUpperCase();
-  const name = $('devName').value.trim();
-  if (!pin) { $('loginErr').textContent = 'Entrez le code d\'accès.'; return; }
-  if (!name) { $('loginErr').textContent = 'Entrez votre nom.'; $('devName').focus(); return; }
-  $('loginErr').textContent = 'Vérification…';
-  const ev = await sha(SALT + pin);
-  try { await getDocFromServer(doc(db, 'events', ev, 'config', 'main')); }
-  catch (e) { if (e.code === 'permission-denied') { $('loginErr').textContent = 'Code incorrect.'; return; } }
-  EV = ev; ls.set('fmt_ev', ev); ls.set('fmt_dev', name);
-  start();
+  const code = $('pin').value.trim().toUpperCase().replace(/\s+/g, '');
+  if (code.length < 6) { $('loginErr').textContent = 'Entrez votre code personnel.'; return; }
+  $('loginErr').textContent = 'Connexion…'; $('loginBtn').disabled = true;
+  const email = await emailOf(code);
+  try {
+    await signInWithEmailAndPassword(auth, email, code);
+  } catch (e) {
+    if (e.code === 'auth/network-request-failed') { $('loginErr').textContent = 'Pas de réseau : la première connexion demande internet.'; $('loginBtn').disabled = false; return; }
+    // Premier passage du superviseur principal : son compte est créé à partir du code superviseur
+    if (!await bootstrap(code, email)) { $('loginErr').textContent = 'Code incorrect.'; $('loginBtn').disabled = false; return; }
+  }
+  $('pin').value = ''; $('loginBtn').disabled = false;
+}
+let bootstrapping = false;
+async function bootstrap(code, email) {
+  let cred;
+  bootstrapping = true;
+  try { cred = await createUserWithEmailAndPassword(auth, email, code); } catch { bootstrapping = false; return false; }
+  try {
+    const name = (prompt('Code superviseur reconnu. Votre nom :', 'Ben Hatub') || 'Superviseur').trim();
+    const b = writeBatch(db);
+    b.set(R('adm', await sha(ADM_SALT + code)), { t: serverTimestamp() });
+    b.set(R('vendeurs', cred.user.uid), { name, role: 'sup', actif: true, at: Date.now(), by: name });
+    await timeout(b.commit(), 10000);
+    bootstrapping = false;
+    return true;
+  } catch {
+    try { await cred.user.delete(); } catch {}
+    try { await signOut(auth); } catch {}
+    bootstrapping = false;
+    return false;
+  }
 }
 $('loginBtn').addEventListener('click', login);
-$('pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('devName').focus(); });
-$('devName').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
-$('logout').addEventListener('click', () => { ls.del('fmt_ev'); location.reload(); });
+$('pin').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+$('logout').addEventListener('click', async () => {
+  if (!confirm('Se déconnecter ? Il faudra retaper votre code pour revenir.')) return;
+  await signOut(auth); location.reload();
+});
 
 /* ---------- onglets ---------- */
 const VIEWS = ['vendre', 'honneur', 'entree', 'bilan', 'reglages'];
 function show() {
-  let v = (location.hash || '#' + ls.get('fmt_tab', 'vendre')).slice(1);
+  let v = (location.hash || '#vendre').slice(1);
   if (!VIEWS.includes(v)) v = 'vendre';
-  ls.set('fmt_tab', v);
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
-  if (!EV) return;
+  if (!st.me) return;
   if (v === 'honneur') listen('honneur');
   if (v === 'entree') { listen('scans'); listen('ventes'); listen('honneur'); }
   if (v === 'bilan') loadBilan();
+  if (v === 'reglages' && isSup()) listen('team');
 }
 addEventListener('hashchange', show);
 
@@ -127,10 +152,10 @@ function normalize(raw) {
   if (!d) return null;
   return { kind: 't', code: d.length <= 4 ? pad(d) : d };
 }
-const packOf = code => /^\d+$/.test(code) ? Math.ceil(+code / (+st.cfg.packSize || 50)) : null;
 const isVip = code => /^V\d{3}$/.test(code);
 const vipTotal = () => +st.cfg.nbVip || 0;
 const numTotal = () => +st.cfg.nbBillets || 0;
+const packOf = code => /^\d+$/.test(code) ? Math.ceil(+code / (+st.cfg.packSize || 50)) : null;
 // Un billet est valable s'il est dans la série fixée par le superviseur (ou dans le CSV importé)
 const known = code => {
   if (st.codes && st.codes.has(code)) return true;
@@ -167,6 +192,16 @@ function showRes(boxId, kind, title, sub, actions) {
   }
   if (kind) beep(kind === 'ok' || kind === 'vipc');
 }
+async function conflict(coll, id, rec) {
+  try {
+    const cur = await getDocFromServer(R(coll, id));
+    const d = cur.exists() ? cur.data() : null;
+    if (d && d.at === rec.at && d.uid === rec.uid) return;
+    await setDoc(R('doublons', coll + '-' + id + '-' + rec.at), { coll, id, ...rec, premier: d });
+    if (coll === 'ventes') { st.mine.delete(id); drawMine(); }
+    toast('Attention : le N° ' + id + ' avait déjà été enregistré par ' + (d?.by || 'un autre téléphone') + '.');
+  } catch {}
+}
 
 /* ---------- VENDRE ---------- */
 let saleType = 'prevente';
@@ -176,7 +211,9 @@ function drawTypes() {
   $('lblSur').textContent = kmf(st.cfg.prixSurPlace);
   document.querySelectorAll('#saleType button').forEach(b => b.classList.toggle('on', b.dataset.t === saleType));
   $('saleCode').placeholder = saleType === 'vip' ? 'N° VIP (ex. 12)' : 'N° 0000';
-  $('vipInfo').textContent = saleType === 'vip' ? (vipTotal() ? 'Billets VIP V001 à V' + String(vipTotal()).padStart(3, '0') + '. Tapez juste le numéro, ex. 12 pour V012.' : 'Le nombre de billets VIP n\'est pas encore fixé par le superviseur.') : 'Les billets VIP scannés sont reconnus tout seuls.';
+  $('vipInfo').textContent = saleType === 'vip'
+    ? (vipTotal() ? 'Billets VIP V001 à V' + String(vipTotal()).padStart(3, '0') + '. Tapez juste le numéro, ex. 12 pour V012.' : 'Le nombre de billets VIP n\'est pas encore fixé par le superviseur.')
+    : 'Les billets VIP scannés sont reconnus tout seuls.';
 }
 $('saleType').addEventListener('click', e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
@@ -188,21 +225,18 @@ async function vipLeft() {
   try { const c = await timeout(getCountFromServer(query(C('ventes'), where('type', '==', 'vip'))), 5000); return vipTotal() - c.data().count; }
   catch { return null; }
 }
-
 async function sell(raw, opts = {}) {
   const box = opts.box || 'saleRes';
   const mode = opts.type || saleType;
   // En mode VIP, un numéro court (1 à 3 chiffres) désigne un billet VIP : 12 = V012
   if (mode === 'vip' && /^\s*\d{1,3}\s*$/.test(String(raw))) raw = 'V' + String(raw).trim();
   const n = normalize(raw); if (!n) return;
-  if (mode === 'vip' && n.kind === 't' && !isVip(n.code)) { showRes(box, 'warn', 'Billet normal', 'N° ' + n.code + ' n\'est pas un billet VIP. Choisissez Prévente ou Sur place.'); return false; }
-  if (n.kind === 'h') { showRes(box, 'warn', 'Code d\'invitation', 'Les invitations d\'honneur se gèrent dans l\'onglet Honneur.'); return; }
+  if (n.kind === 'h') { showRes(box, 'warn', 'Code d\'invitation', 'Les invitations d\'honneur se gèrent dans l\'onglet Honneur.'); return false; }
+  if (mode === 'vip' && !isVip(n.code)) { showRes(box, 'warn', 'Billet normal', 'N° ' + n.code + ' n\'est pas un billet VIP. Choisissez Prévente ou Sur place.'); return false; }
   const code = n.code;
-  const type = isVip(code) ? 'vip' : (opts.type || saleType);
+  const type = isVip(code) ? 'vip' : mode;
   if (!known(code)) { showRes(box, 'warn', 'Billet inconnu', 'N° ' + code + ' ne fait pas partie des billets prévus.'); return false; }
-  const rec = {
-    code, type, prix: +st.cfg[TYPES[type].prix] || 0, by: devName(), at: Date.now(), pack: packOf(code)
-  };
+  const rec = { code, type, prix: +st.cfg[TYPES[type].prix] || 0, by: myName(), uid: st.uid, at: Date.now(), pack: packOf(code) };
   const ref = R('ventes', code);
   if (isOnline()) {
     try {
@@ -213,28 +247,16 @@ async function sell(raw, opts = {}) {
       }), 6000);
       if (prev) { showRes(box, 'bad', 'Déjà vendu', 'N° ' + code + ' vendu par ' + (prev.by || '?') + ' le ' + dhm(prev.at) + ' (' + (TYPES[prev.type]?.label || prev.type) + ')'); return false; }
       saleDone(rec, box, false); return true;
-    } catch (e) {
-      if (e.code === 'permission-denied') { showRes(box, 'bad', 'Déjà vendu', 'N° ' + code); return false; }
-    }
+    } catch (e) { if (denied(e)) { showRes(box, 'bad', 'Refusé', 'N° ' + code + ' déjà vendu ou accès refusé.'); return false; } }
   }
   const local = st.ventes.get(code) || st.mine.get(code);
-  if (local && local.at !== rec.at) { showRes(box, 'bad', 'Déjà vendu', 'N° ' + code + ' vendu par ' + (local.by || '?')); return false; }
+  if (local) { showRes(box, 'bad', 'Déjà vendu', 'N° ' + code + ' vendu par ' + (local.by || '?')); return false; }
   setDoc(ref, rec).catch(() => conflict('ventes', code, rec));
   saleDone(rec, box, true); return true;
 }
 function saleDone(rec, box, offline) {
   st.mine.set(rec.code, rec); st.ventes.set(rec.code, rec); drawMine();
   if (box === 'saleRes') showRes(box, rec.type === 'vip' ? 'vipc' : 'ok', 'Vente enregistrée', 'N° ' + rec.code + ' · ' + TYPES[rec.type].label + ' · ' + kmf(rec.prix) + (offline ? ' · hors ligne, envoi au retour du réseau' : ''));
-}
-async function conflict(coll, id, rec) {
-  try {
-    const cur = await getDocFromServer(R(coll, id));
-    const d = cur.exists() ? cur.data() : null;
-    if (d && d.at === rec.at && d.by === rec.by) return;
-    await setDoc(R('doublons', coll + '-' + id + '-' + rec.at), { coll, id, ...rec, premier: d });
-    if (coll === 'ventes') { st.mine.delete(id); drawMine(); }
-    toast('Attention : le N° ' + id + ' avait déjà été enregistré par ' + (d?.by || 'un autre téléphone') + '.');
-  } catch {}
 }
 $('fSale').addEventListener('submit', e => { e.preventDefault(); const v = $('saleCode').value; $('saleCode').value = ''; sell(v); });
 $('saleCode').addEventListener('input', () => { const v = $('saleCode').value; if ((saleType !== 'vip' && /^\d{4}$/.test(v)) || (saleType === 'vip' && /^\d{3}$/.test(v)) || /^V\d{3}$/i.test(v)) $('fSale').requestSubmit(); });
@@ -243,32 +265,23 @@ function drawMine() {
   const list = [...st.mine.values()].sort((a, b) => b.at - a.at);
   $('myN').textContent = list.length;
   $('mySum').textContent = kmf(list.reduce((s, v) => s + (+v.prix || 0), 0));
-  $('myLog').innerHTML = list.length ? list.map(v => `<li><span><b>N° ${esc(v.code)}</b> <span class="tag ${v.type === 'vip' ? 'vip' : v.type === 'surplace' ? 's' : ''}">${esc(TYPES[v.type]?.label || v.type)}</span><br><small class="muted">${dhm(v.at)} · ${kmf(v.prix)}</small></span><button type="button" class="btn danger" style="min-height:40px" data-undo="${esc(v.code)}">Annuler</button></li>`).join('') : '<li class="muted">Aucune vente pour l\'instant.</li>';
+  $('myLog').innerHTML = list.length ? list.map(v => `<li><span><b>N° ${esc(v.code)}</b> <span class="tag ${v.type === 'vip' ? 'vip' : v.type === 'surplace' ? 's' : ''}">${esc(TYPES[v.type]?.label || v.type)}</span></span><small class="muted">${dhm(v.at)} · ${kmf(v.prix)}</small></li>`).join('')
+    + '<li class="muted" style="font-size:13.5px">Une erreur ? Demandez à un superviseur d\'annuler la vente.</li>' : '<li class="muted">Aucune vente pour l\'instant.</li>';
 }
-$('myLog').addEventListener('click', e => {
-  const b = e.target.closest('button[data-undo]'); if (!b) return;
-  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Confirmer'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Annuler'; }, 4000); return; }
-  const code = b.dataset.undo; st.mine.delete(code); st.ventes.delete(code); drawMine();
-  deleteDoc(R('ventes', code)).then(() => toast('Vente du N° ' + code + ' annulée.')).catch(() => toast('Annulation impossible : vérifiez la connexion.'));
-});
 
 /* ---------- HONNEUR ---------- */
-function newHCode() {
-  const r = crypto.getRandomValues(new Uint8Array(5));
-  return 'H' + [...r].map(x => H_ALPHA[x % H_ALPHA.length]).join('');
-}
 $('fH').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('hName').value.trim(), amount = Math.max(0, +$('hAmt').value || 0), places = Math.max(1, Math.min(20, +$('hPl').value || 1));
   if (!name) return $('hName').focus();
   const btn = e.submitter || $('fH').querySelector('button'); btn.disabled = true;
-  let code = newHCode();
+  let code = randCode(5, 'H');
   try {
     for (let i = 0; i < 4 && isOnline(); i++) {
       const s = await timeout(getDocFromServer(R('honneur', code)), 5000).catch(() => null);
-      if (!s || !s.exists()) break; code = newHCode();
+      if (!s || !s.exists()) break; code = randCode(5, 'H');
     }
-    const rec = { code, name, amount, places, tel: $('hTel').value.trim(), at: Date.now(), by: devName() };
+    const rec = { code, name, amount, places, tel: $('hTel').value.trim(), at: Date.now(), by: myName(), uid: st.uid };
     st.hon.set(code, rec); drawHon();
     setDoc(R('honneur', code), rec).catch(() => toast('Non enregistré : vérifiez la connexion.'));
     $('fH').reset(); $('hPl').value = 1;
@@ -336,8 +349,8 @@ function drawHon() {
   $('hCount').textContent = all.length ? '· ' + all.length + ' · ' + kmf(sum) : '';
   $('hList').innerHTML = list.length ? list.map(h => {
     const used = hUsed(h.code);
-    return `<li><span><b>${esc(h.name)}</b> <span class="tag h">${esc(h.code)}</span><br><small class="muted">${kmf(h.amount)} · ${h.places} place${h.places > 1 ? 's' : ''}${used ? ' · ' + used + ' entré' + (used > 1 ? 's' : '') : ''} · ${esc(h.by)}</small></span>
-      <span style="display:flex;gap:6px"><button type="button" class="btn ghost" style="min-height:40px" data-qr="${esc(h.code)}">QR</button><button type="button" class="btn danger" style="min-height:40px" data-hdel="${esc(h.code)}">Suppr.</button></span></li>`;
+    return `<li><span><b>${esc(h.name)}</b> <span class="tag h">${esc(h.code)}</span><br><small class="muted">${kmf(h.amount)} · ${h.places} place${h.places > 1 ? 's' : ''}${used ? ' · ' + used + ' entré' + (used > 1 ? 's' : '') : ''} · noté par ${esc(h.by)}</small></span>
+      <span style="display:flex;gap:6px"><button type="button" class="btn ghost" style="min-height:40px" data-qr="${esc(h.code)}">QR</button>${isSup() ? `<button type="button" class="btn danger" style="min-height:40px" data-hdel="${esc(h.code)}">Suppr.</button>` : ''}</span></li>`;
   }).join('') : '<li class="muted">' + (q ? 'Aucun résultat.' : 'Aucun invité d\'honneur pour l\'instant.') + '</li>';
 }
 $('hSearch').addEventListener('input', drawHon);
@@ -346,8 +359,8 @@ $('hList').addEventListener('click', e => {
   if (q) { const h = st.hon.get(q.dataset.qr); if (h) drawCard(h); return; }
   const d = e.target.closest('button[data-hdel]'); if (!d) return;
   if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Sûr ?'; setTimeout(() => { d.dataset.sure = ''; d.textContent = 'Suppr.'; }, 4000); return; }
-  const code = d.dataset.hdel; st.hon.delete(code); drawHon();
-  deleteDoc(R('honneur', code)).then(() => toast('Invité supprimé.')).catch(() => toast('Suppression impossible : vérifiez la connexion.'));
+  const code = d.dataset.hdel;
+  deleteDoc(R('honneur', code)).then(() => { st.hon.delete(code); drawHon(); toast('Invité supprimé.'); }).catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Suppression impossible : vérifiez la connexion.'));
 });
 
 /* ---------- ENTRÉE ---------- */
@@ -361,8 +374,9 @@ async function enter(raw) {
   let v = st.ventes.get(code);
   if (!v && isOnline()) { try { const s = await timeout(getDoc(R('ventes', code)), 4000); if (s.exists()) { v = s.data(); st.ventes.set(code, v); } } catch {} }
   if (!v) {
+    const t = isVip(code) ? 'vip' : 'surplace';
     showRes('inRes', 'warn', 'Billet non enregistré', 'N° ' + code + ' n\'a pas été noté comme vendu.', [
-      { label: 'Vendu ici · ' + kmf(isVip(code) ? st.cfg.prixVip : st.cfg.prixSurPlace), run: async () => { const t = isVip(code) ? 'vip' : 'surplace'; if (await sell(code, { type: t, box: 'inRes' }) !== false) admit(code, { type: t }); } },
+      { label: 'Vendu ici · ' + kmf(st.cfg[TYPES[t].prix]), run: async () => { if (await sell(code, { type: t, box: 'inRes' }) !== false) admit(code, { type: t }); } },
       { label: 'Laisser entrer', run: () => admit(code, { type: null, nonVendu: true }) },
       { label: 'Refuser', run: () => showRes('inRes', '', 'Entrée refusée', 'N° ' + code) }
     ]);
@@ -371,7 +385,7 @@ async function enter(raw) {
   admit(code, { type: v.type });
 }
 async function admit(id, extra) {
-  const rec = { code: id, at: Date.now(), by: devName(), ...extra };
+  const rec = { code: id, at: Date.now(), by: myName(), uid: st.uid, ...extra };
   const ref = R('scans', id);
   let offline = true;
   if (isOnline()) {
@@ -382,7 +396,7 @@ async function admit(id, extra) {
       }), 6000);
       if (prev) { st.scans.set(id, prev); showRes('inRes', 'bad', 'Déjà entré', 'N° ' + id + ' passé à ' + hm(prev.at) + ' · ' + (prev.by || '')); return false; }
       offline = false;
-    } catch (e) { if (e.code === 'permission-denied') { showRes('inRes', 'bad', 'Déjà entré', id); return false; } }
+    } catch (e) { if (denied(e)) { showRes('inRes', 'bad', 'Déjà entré', id); return false; } }
   }
   if (offline) setDoc(ref, rec).catch(() => conflict('scans', id, rec));
   st.scans.set(id, rec); drawEntree();
@@ -397,14 +411,13 @@ async function enterHonneur(code) {
   if (!h && isOnline()) { try { const s = await timeout(getDoc(R('honneur', code)), 4000); if (s.exists()) { h = s.data(); st.hon.set(code, h); } } catch {} }
   if (!h) { showRes('inRes', 'bad', 'Invitation inconnue', 'Le code ' + code + ' n\'existe pas.'); return; }
   const places = +h.places || 1;
-  let slot = 0;
   if (isOnline()) {
     try {
-      const refs = Array.from({ length: places }, (_, i) => R('scans', code + '-' + (i + 1)));
-      const snaps = await timeout(Promise.all(refs.map(r => getDocFromServer(r))), 5000);
+      const snaps = await timeout(Promise.all(Array.from({ length: places }, (_, i) => getDocFromServer(R('scans', code + '-' + (i + 1))))), 5000);
       snaps.forEach((s, i) => { if (s.exists()) st.scans.set(code + '-' + (i + 1), s.data()); });
     } catch {}
   }
+  let slot = 0;
   for (let i = 1; i <= places; i++) if (!st.scans.has(code + '-' + i)) { slot = i; break; }
   if (!slot) { showRes('inRes', 'bad', 'Invitation déjà utilisée', h.name + ' · ' + places + ' place' + (places > 1 ? 's' : '') + ' déjà entrée' + (places > 1 ? 's' : '')); return; }
   const ok = await admit(code + '-' + slot, { honneur: code, name: h.name, slot, places });
@@ -419,7 +432,7 @@ function drawEntree() {
   $('nIn').textContent = n;
   $('barIn').style.width = expected ? Math.min(100, n / expected * 100) + '%' : '0';
   let vip = 0, hon = 0, nv = 0; for (const s of st.scans.values()) { if (s.honneur) hon++; else if (s.type === 'vip') vip++; if (s.nonVendu) nv++; }
-  $('inDetail').textContent = expected ? 'sur ' + expected + ' attendus (billets vendus et invitations) · VIP ' + vip + ' · honneur ' + hon + (nv ? ' · ventes non notées ' + nv : '') : 'VIP ' + vip + ' · honneur ' + hon;
+  $('inDetail').textContent = (expected ? 'sur ' + expected + ' attendus (billets vendus et invitations) · ' : '') + 'VIP ' + vip + ' · honneur ' + hon + (nv ? ' · ventes non notées ' + nv : '');
   const last = [...st.scans.entries()].sort((a, b) => b[1].at - a[1].at).slice(0, 15);
   $('inLog').innerHTML = last.length ? last.map(([id, s]) => `<li><span><b>${s.honneur ? esc(s.name) : 'N° ' + esc(id)}</b> ${s.honneur ? '<span class="tag h">Honneur</span>' : s.type === 'vip' ? '<span class="tag vip">VIP</span>' : s.nonVendu ? '<span class="tag">non noté</span>' : ''}</span><span class="muted">${hm(s.at)} · ${esc(s.by)}</span></li>`).join('') : '<li class="muted">Aucun passage pour l\'instant.</li>';
 }
@@ -473,8 +486,8 @@ document.querySelectorAll('[data-scan]').forEach(b => b.addEventListener('click'
 $('closeScan').addEventListener('click', closeScan);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !$('scanner').classList.contains('hidden')) closeScan(); });
 
-/* ---------- BILAN ---------- */
-let bilanBusy = false;
+/* ---------- BILAN (visible par toute l'équipe, modifiable par les superviseurs) ---------- */
+let bilanBusy = false, lastSold = new Map();
 async function loadBilan() {
   if (bilanBusy) return; bilanBusy = true;
   $('bilanAt').textContent = 'Chargement…';
@@ -500,25 +513,25 @@ async function loadBilan() {
     const sellers = new Map();
     for (const x of ventes) { const s = sellers.get(x.by) || { n: 0, m: 0 }; s.n++; s.m += +x.prix || 0; sellers.set(x.by, s); }
     $('bSellers').innerHTML = sellers.size ? [...sellers].sort((a, b) => b[1].m - a[1].m).map(([k, s]) => `<tr><td>${esc(k)}</td><td>${s.n}</td><td>${kmf(s.m)}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">Aucune vente.</td></tr>';
-    const packs = new Map();
-    for (const x of ventes) { if (!x.pack) continue; const s = packs.get(x.pack) || { n: 0, m: 0 }; s.n++; s.m += +x.prix || 0; packs.set(x.pack, s); }
-    drawPacks(packs);
+    lastSold = new Map();
+    for (const x of ventes) { if (!x.pack) continue; const s = lastSold.get(x.pack) || { n: 0, m: 0 }; s.n++; s.m += +x.prix || 0; lastSold.set(x.pack, s); }
+    drawPacks();
     drawRec();
     $('bilanAt').textContent = 'Mis à jour à ' + hm(Date.now()) + (isOnline() ? '' : ' · hors ligne, chiffres partiels');
   } catch { $('bilanAt').textContent = 'Chargement impossible : vérifiez la connexion.'; }
   bilanBusy = false;
 }
 $('bilanRefresh').addEventListener('click', loadBilan);
-function drawPacks(sold) {
-  const size = +st.cfg.packSize || 50, total = numTotal(), n = Math.ceil(total / size);
+function drawPacks() {
+  const size = +st.cfg.packSize || 50, total = numTotal(), n = Math.ceil(total / size), sup = isSup();
   let html = '';
   for (let i = 1; i <= n; i++) {
-    const d = st.packs.get('p' + i) || {}, s = sold.get(i) || { n: 0, m: 0 };
+    const d = st.packs.get('p' + i) || {}, s = lastSold.get(i) || { n: 0, m: 0 };
     const gap = s.m - (+d.remis || 0);
+    const holder = sup ? `<input data-f="holder" value="${esc(d.holder || '')}" placeholder="Nom" aria-label="Responsable du paquet ${i}">` : esc(d.holder || '–');
+    const remis = sup ? `<input data-f="remis" type="number" inputmode="numeric" min="0" value="${d.remis ?? ''}" placeholder="0" aria-label="Argent remis pour le paquet ${i}">` : kmf(d.remis || 0);
     html += `<tr data-p="${i}"><td><b>${i}</b><br><small class="muted">${pad((i - 1) * size + 1)}-${pad(Math.min(total, i * size))}</small></td>
-      <td><input data-f="holder" value="${esc(d.holder || '')}" placeholder="Nom" aria-label="Responsable du paquet ${i}"></td>
-      <td>${s.n}</td><td>${kmf(s.m)}${gap > 0 && d.remis != null ? `<br><small style="color:var(--bad)">reste ${kmf(gap)}</small>` : ''}</td>
-      <td><input data-f="remis" type="number" inputmode="numeric" min="0" value="${d.remis ?? ''}" placeholder="0" aria-label="Argent remis pour le paquet ${i}"></td></tr>`;
+      <td>${holder}</td><td>${s.n}</td><td>${kmf(s.m)}${gap > 0 && d.remis != null ? `<br><small style="color:var(--bad)">reste ${kmf(gap)}</small>` : ''}</td><td>${remis}</td></tr>`;
   }
   $('bPacks').innerHTML = html;
 }
@@ -526,70 +539,47 @@ $('bPacks').addEventListener('change', e => {
   const el = e.target, row = el.closest('tr[data-p]'); if (!row || !el.dataset.f) return;
   const id = 'p' + row.dataset.p, f = el.dataset.f;
   const val = f === 'holder' ? el.value.trim() : (el.value === '' ? null : Math.max(0, +el.value));
-  const cur = { ...(st.packs.get(id) || {}), [f]: val, at: Date.now(), by: devName() };
-  st.packs.set(id, cur);
-  setDoc(R('packs', id), cur).then(() => toast('Paquet ' + row.dataset.p + ' enregistré.')).catch(() => toast('Non enregistré : vérifiez la connexion.'));
+  const cur = { ...(st.packs.get(id) || {}), [f]: val, at: Date.now(), by: myName(), uid: st.uid };
+  setDoc(R('packs', id), cur).then(() => { st.packs.set(id, cur); drawPacks(); toast('Paquet ' + row.dataset.p + ' enregistré.'); })
+    .catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'));
 });
 $('fr').addEventListener('submit', e => {
   e.preventDefault();
   const amt = Math.max(0, +$('rAmt').value || 0); if (!amt) { $('rAmt').focus(); return; }
   const id = 'r' + Date.now();
-  const rec = { kind: $('rKind').value, amount: amt, note: $('rNote').value.trim(), at: Date.now(), by: devName() };
-  st.rec.set(id, rec); $('rAmt').value = ''; $('rNote').value = ''; drawRec();
-  setDoc(R('recettes', id), rec).then(() => { toast('Recette ajoutée.'); loadBilan(); }).catch(() => toast('Non enregistré : vérifiez la connexion.'));
+  const rec = { kind: $('rKind').value, amount: amt, note: $('rNote').value.trim(), at: Date.now(), by: myName(), uid: st.uid };
+  setDoc(R('recettes', id), rec).then(() => { $('rAmt').value = ''; $('rNote').value = ''; toast('Recette ajoutée.'); loadBilan(); })
+    .catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'));
 });
 function drawRec() {
   const recs = [...st.rec.entries()].sort((a, b) => b[1].at - a[1].at);
-  $('rList').innerHTML = recs.length ? recs.map(([id, r]) => `<li><span><b>${esc(r.kind)}</b> · ${kmf(r.amount)}${r.note ? ' · ' + esc(r.note) : ''}<br><small class="muted">${dhm(r.at)} · ${esc(r.by)}</small></span><button type="button" class="btn danger" style="min-height:40px" data-del="${esc(id)}">Supprimer</button></li>`).join('') : '<li class="muted">Aucune autre recette.</li>';
+  $('rList').innerHTML = recs.length ? recs.map(([id, r]) => `<li><span><b>${esc(r.kind)}</b> · ${kmf(r.amount)}${r.note ? ' · ' + esc(r.note) : ''}<br><small class="muted">${dhm(r.at)} · noté par ${esc(r.by)}</small></span>${isSup() ? `<button type="button" class="btn danger" style="min-height:40px" data-del="${esc(id)}">Supprimer</button>` : ''}</li>`).join('') : '<li class="muted">Aucune autre recette.</li>';
 }
 $('rList').addEventListener('click', e => {
   const b = e.target.closest('button[data-del]'); if (!b) return;
   if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Confirmer'; return; }
-  const id = b.dataset.del; st.rec.delete(id); drawRec();
-  deleteDoc(R('recettes', id)).then(loadBilan).catch(() => {});
+  deleteDoc(R('recettes', b.dataset.del)).then(loadBilan).catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Suppression impossible.'));
 });
 
 /* ---------- RÉGLAGES ---------- */
 const CFG = [['pPre', 'prixPrevente'], ['pSur', 'prixSurPlace'], ['pVip', 'prixVip'], ['nbB', 'nbBillets'], ['nbV', 'nbVip']];
 function drawCfg() {
   for (const [id, k] of CFG) if ($(id) !== document.activeElement) $(id).value = st.cfg[k];
-  if ($('dev') !== document.activeElement) $('dev').value = devName();
   $('priceInfo').textContent = 'Prévente ' + kmf(st.cfg.prixPrevente) + ' · Sur place ' + kmf(st.cfg.prixSurPlace) + ' · VIP ' + kmf(st.cfg.prixVip);
   drawTypes(); drawList();
 }
-$('dev').addEventListener('change', () => { const v = $('dev').value.trim(); if (v) { ls.set('fmt_dev', v); $('who').textContent = v; listenMine(); } });
-
-/* ---------- superviseur ---------- */
-const admKey = () => ls.get('fmt_adm', null);
-function drawAdm() { document.body.classList.toggle('adm-on', !!admKey()); }
-// Chaque écriture réservée passe avec la preuve du code superviseur, vérifiée par les règles Firebase
-async function admWrite(fill) {
-  const k = admKey(); if (!k) throw new Error('no-admin');
-  const b = writeBatch(db);
-  b.set(R('adm', k), { t: serverTimestamp(), by: devName() });
-  fill(b);
-  await timeout(b.commit(), 10000);
+function drawList() {
+  const n = numTotal(), v = vipTotal();
+  const txt = n + ' billets normaux (0001 à ' + pad(n) + ')' + (v ? ' et ' + v + ' billets VIP (V001 à V' + String(v).padStart(3, '0') + ')' : ', pas encore de billets VIP') + '.' + (st.codes ? ' Plus ' + st.codes.size + ' codes importés par CSV.' : '');
+  $('listInfo').textContent = txt; $('listInfo2').textContent = txt;
 }
-$('fAdm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const pin = $('admPin').value.trim().toUpperCase(); if (!pin) return;
-  const k = await sha(ADM_SALT + pin);
-  try {
-    await timeout(setDoc(R('adm', k), { t: serverTimestamp(), by: devName() }), 8000);
-    ls.set('fmt_adm', k); $('admPin').value = ''; drawAdm(); drawCfg(); toast('Mode superviseur activé.');
-  } catch (err) {
-    toast(err.code === 'permission-denied' ? 'Code superviseur incorrect.' : 'Vérification impossible : il faut du réseau.');
-  }
-});
-$('admOff').addEventListener('click', () => { ls.del('fmt_adm'); drawAdm(); toast('Mode superviseur désactivé sur ce téléphone.'); });
 for (const [id, k] of CFG) {
   $(id).addEventListener('change', async () => {
     const val = Math.max(0, +$(id).value || 0);
-    try { await admWrite(b => b.set(R('config', 'main'), { [k]: val }, { merge: true })); st.cfg = { ...st.cfg, [k]: val }; drawCfg(); toast('Enregistré.'); }
-    catch (err) { $(id).value = st.cfg[k]; toast(err.code === 'permission-denied' ? 'Réservé au superviseur.' : 'Non enregistré : vérifiez la connexion.'); }
+    try { await timeout(setDoc(R('config', 'main'), { [k]: val }, { merge: true }), 10000); st.cfg = { ...st.cfg, [k]: val }; drawCfg(); toast('Enregistré.'); }
+    catch (err) { $(id).value = st.cfg[k]; toast(denied(err) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'); }
   });
 }
-
 $('csvBtn').addEventListener('click', () => $('csv').click());
 $('csv').addEventListener('change', async () => {
   const file = $('csv').files[0]; $('csv').value = '';
@@ -603,18 +593,73 @@ $('csv').addEventListener('change', async () => {
   if (col < 0) col = 0;
   const codes = [...new Set(rows.map(l => normalize((l.split(sep)[col] || '').replace(/"/g, ''))).filter(x => x && x.kind === 't').map(x => x.code))].sort();
   if (!codes.length) { toast('Aucun code trouvé dans ce fichier.'); return; }
-  // on garde les billets déjà importés (ex. liste normale puis liste VIP)
   const merged = [...new Set([...(st.codes || []), ...codes])].sort();
   try {
-    await admWrite(b => b.set(R('config', 'billets'), { codes: merged, count: merged.length, importedAt: Date.now(), by: devName(), file: file.name }));
+    await timeout(setDoc(R('config', 'billets'), { codes: merged, count: merged.length, importedAt: Date.now(), by: myName(), file: file.name }), 10000);
     toast(codes.length + ' billets importés (' + merged.length + ' au total).');
-  } catch (err) { toast(err.code === 'permission-denied' ? 'Réservé au superviseur.' : 'Import impossible : vérifiez la connexion.'); }
+  } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Import impossible : vérifiez la connexion.'); }
 });
-function drawList() {
-  const n = numTotal(), v = vipTotal();
-  const txt = n + ' billets normaux (0001 à ' + pad(n) + ')' + (v ? ' et ' + v + ' billets VIP (V001 à V' + String(v).padStart(3, '0') + ')' : ', pas encore de billets VIP') + '.' + (st.codes ? ' Plus ' + st.codes.size + ' codes importés par CSV.' : '');
-  $('listInfo').textContent = txt; $('listInfo2').textContent = txt;
+
+/* ---------- équipe (superviseurs) ---------- */
+let newCodeTxt = '';
+$('fTeam').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('tName').value.trim(), role = $('tRole').value;
+  if (!name) return;
+  if (!isOnline()) { toast('Il faut du réseau pour créer un code.'); return; }
+  const btn = e.submitter || $('fTeam').querySelector('button'); btn.disabled = true;
+  const code = randCode(8);
+  // Compte créé sur une instance à part, pour ne pas déconnecter le superviseur
+  const helper = initializeApp(firebaseConfig, 'creation-' + Date.now());
+  const hAuth = getAuth(helper);
+  try {
+    const cred = await createUserWithEmailAndPassword(hAuth, await emailOf(code), code);
+    await timeout(setDoc(R('vendeurs', cred.user.uid), { name, role, actif: true, at: Date.now(), by: myName() }), 10000);
+    await signOut(hAuth);
+    $('tName').value = ''; $('tRole').value = 'vendeur';
+    newCodeTxt = 'Bonjour ' + name + ', voici ton code personnel pour l\'appli du Concert pour Fardati : ' + code + '\nLien : ' + location.origin + location.pathname + '\nGarde-le pour toi, il est à ton nom.';
+    $('ncName').textContent = name + ' · ' + ROLES[role];
+    $('ncCode').textContent = code;
+    $('newCode').classList.remove('hidden');
+    $('newCode').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (err) {
+    toast(denied(err) ? 'Réservé aux superviseurs.' : 'Création impossible : réessayez.');
+  } finally { btn.disabled = false; }
+});
+$('ncShare').addEventListener('click', async () => {
+  if (!newCodeTxt) return;
+  if (navigator.share) { try { await navigator.share({ text: newCodeTxt }); return; } catch {} }
+  try { await navigator.clipboard.writeText(newCodeTxt); toast('Message copié : collez-le dans WhatsApp.'); } catch { toast('Copiez le code à la main.'); }
+});
+function drawTeam() {
+  const list = [...st.team.entries()].sort((a, b) => (b[1].actif - a[1].actif) || a[1].name.localeCompare(b[1].name));
+  $('teamList').innerHTML = list.length ? list.map(([uid, m]) => `<li><span><b>${esc(m.name)}</b> <span class="tag ${m.role === 'sup' ? 'h' : ''}">${ROLES[m.role] || m.role}</span>${m.actif ? '' : ' <span class="tag">désactivé</span>'}<br><small class="muted">créé le ${dhm(m.at)} par ${esc(m.by)}</small></span>
+    ${uid === st.uid ? '<small class="muted">vous</small>' : `<button type="button" class="btn ${m.actif ? 'danger' : 'ghost'}" style="min-height:40px" data-tog="${esc(uid)}">${m.actif ? 'Désactiver' : 'Réactiver'}</button>`}</li>`).join('') : '<li class="muted">Aucun membre.</li>';
 }
+$('teamList').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tog]'); if (!b) return;
+  const m = st.team.get(b.dataset.tog); if (!m) return;
+  if (m.actif && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Confirmer'; return; }
+  setDoc(R('vendeurs', b.dataset.tog), { actif: !m.actif }, { merge: true })
+    .then(() => toast(m.name + (m.actif ? ' ne peut plus se connecter.' : ' peut de nouveau se connecter.')))
+    .catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'));
+});
+
+$('fCancel').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = normalize($('cancelCode').value); if (!n || n.kind !== 't') return;
+  try {
+    const s = await timeout(getDocFromServer(R('ventes', n.code)), 6000);
+    if (!s.exists()) { toast('Le N° ' + n.code + ' n\'est pas enregistré comme vendu.'); return; }
+    const v = s.data();
+    if (!confirm('Annuler la vente du N° ' + n.code + ' (' + TYPES[v.type]?.label + ', ' + kmf(v.prix) + ', vendu par ' + v.by + ') ?')) return;
+    const b = writeBatch(db);
+    b.set(R('annulations', n.code + '-' + Date.now()), { ...v, annuleLe: Date.now(), annulePar: myName(), uidAnnule: st.uid });
+    b.delete(R('ventes', n.code));
+    await timeout(b.commit(), 8000);
+    $('cancelCode').value = ''; toast('Vente du N° ' + n.code + ' annulée. Elle reste dans l\'historique.');
+  } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Annulation impossible : vérifiez la connexion.'); }
+});
 
 let resetArm = 0;
 const RESET_TXT = 'Effacer les entrées et les ventes de test';
@@ -622,14 +667,14 @@ $('resetBtn').addEventListener('click', async () => {
   if (Date.now() - resetArm > 4000) { resetArm = Date.now(); $('resetBtn').textContent = 'Appuyez encore pour confirmer'; setTimeout(() => $('resetBtn').textContent = RESET_TXT, 4000); return; }
   $('resetBtn').textContent = 'Effacement…';
   try {
-    for (const name of ['scans', 'ventes', 'doublons']) {
+    for (const name of ['scans', 'ventes', 'doublons', 'annulations']) {
       const snap = await getDocsFromServer(C(name));
       let batch = writeBatch(db), n = 0;
       for (const d of snap.docs) { batch.delete(d.ref); if (++n % 400 === 0) { await batch.commit(); batch = writeBatch(db); } }
       await batch.commit();
     }
-    st.scans.clear(); st.ventes.clear(); st.mine.clear(); drawMine(); drawEntree(); toast('Entrées et ventes effacées.');
-  } catch { toast('Effacement impossible : vérifiez la connexion.'); }
+    st.scans.clear(); st.ventes.clear(); st.mine.clear(); drawMine(); drawEntree(); toast('Entrées et ventes de test effacées.');
+  } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Effacement impossible : vérifiez la connexion.'); }
   $('resetBtn').textContent = RESET_TXT;
 });
 
@@ -644,36 +689,57 @@ $('installBtn').addEventListener('click', async () => {
 if (standalone) $('installBtn').classList.add('hidden');
 
 /* ---------- écoutes en direct ---------- */
-const fail = e => { if (e && e.code === 'permission-denied') { ls.del('fmt_ev'); alert('Code d\'accès invalide. Reconnectez-vous.'); location.reload(); } else { st.online = false; net(); } };
 function listen(name) {
   if (st.live.has(name)) return; st.live.add(name);
-  if (name === 'scans') onSnapshot(C('scans'), s => { st.scans = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); drawHon(); }, () => {});
-  if (name === 'ventes') onSnapshot(C('ventes'), s => { st.ventes = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); }, () => {});
-  if (name === 'honneur') onSnapshot(C('honneur'), s => { st.hon = new Map(s.docs.map(d => [d.id, d.data()])); drawHon(); drawEntree(); }, () => {});
+  const keep = u => st.unsubs.push(u);
+  if (name === 'scans') keep(onSnapshot(C('scans'), s => { st.scans = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); drawHon(); }, () => {}));
+  if (name === 'ventes') keep(onSnapshot(C('ventes'), s => { st.ventes = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); }, () => {}));
+  if (name === 'honneur') keep(onSnapshot(C('honneur'), s => { st.hon = new Map(s.docs.map(d => [d.id, d.data()])); drawHon(); drawEntree(); }, () => {}));
+  if (name === 'team') keep(onSnapshot(C('vendeurs'), s => { st.team = new Map(s.docs.map(d => [d.id, d.data()])); drawTeam(); }, () => {}));
 }
-let mineUnsub = null;
-function listenMine() {
-  if (mineUnsub) mineUnsub();
-  mineUnsub = onSnapshot(query(C('ventes'), where('by', '==', devName())), s => {
-    st.mine = new Map(s.docs.map(d => [d.id, d.data()])); drawMine();
-  }, () => {});
-}
+function stopAll() { st.unsubs.forEach(u => { try { u(); } catch {} }); st.unsubs = []; st.live.clear(); }
 
-function start() {
+function applyMe() {
+  document.body.classList.toggle('adm-on', isSup());
+  $('who').textContent = myName();
+  $('meName').textContent = myName();
+  $('meRole').textContent = ROLES[st.me?.role] || '';
+  drawHon(); drawPacks(); drawRec();
+}
+function enterApp() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
-  $('who').textContent = devName();
-  drawAdm(); drawCfg(); drawList(); drawMine(); drawHon(); drawEntree(); net();
-  onSnapshot(R('config', 'main'), { includeMetadataChanges: true }, s => {
+  applyMe(); drawCfg(); drawMine(); drawEntree(); net();
+  const keep = u => st.unsubs.push(u);
+  keep(onSnapshot(R('config', 'main'), { includeMetadataChanges: true }, s => {
     st.online = !s.metadata.fromCache; net();
     if (s.exists()) { st.cfg = { ...st.cfg, ...s.data() }; drawCfg(); }
-  }, fail);
-  onSnapshot(R('config', 'billets'), s => {
-    st.codes = s.exists() ? new Set(s.data().codes || []) : null;
-    drawList();
-  }, () => {});
-  listenMine();
+  }, () => { st.online = false; net(); }));
+  keep(onSnapshot(R('config', 'billets'), s => { st.codes = s.exists() ? new Set(s.data().codes || []) : null; drawList(); }, () => {}));
+  keep(onSnapshot(query(C('ventes'), where('uid', '==', st.uid)), s => { st.mine = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
   show();
 }
+function showLogin(msg) {
+  stopAll(); st.me = null;
+  $('app').classList.add('hidden'); $('login').classList.remove('hidden');
+  $('loginErr').textContent = msg || '';
+}
+
+let started = false, meUnsub = null;
+onAuthStateChanged(auth, user => {
+  if (meUnsub) { meUnsub(); meUnsub = null; }
+  if (!user) { started = false; showLogin(); return; }
+  st.uid = user.uid;
+  // Le profil (nom, rôle, actif) est créé par un superviseur : sans lui, aucun accès
+  meUnsub = onSnapshot(R('vendeurs', user.uid), { includeMetadataChanges: true }, s => {
+    if (!s.exists()) {
+      if (s.metadata.fromCache || bootstrapping) return; // on attend la réponse du serveur ou la création du profil
+      signOut(auth); showLogin('Ce compte n\'est pas reconnu.'); return;
+    }
+    const me = s.data();
+    if (!me.actif) { signOut(auth); showLogin('Ce code a été désactivé par un superviseur.'); return; }
+    st.me = me;
+    if (!started) { started = true; enterApp(); } else applyMe();
+  }, e => { if (denied(e)) { signOut(auth); showLogin('Ce compte n\'est pas reconnu.'); } });
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-if (EV) start();

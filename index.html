@@ -132,9 +132,9 @@ body:not(.adm-on) .adm{display:none!important}
     <img src="icons/logo-blanc.png" alt="Fondation Mbae Trambwe">
     <h1>Concert pour Fardati</h1>
     <p>Billetterie et entrée · samedi 2 janvier</p>
-    <input id="pin" placeholder="CODE" maxlength="12" autocomplete="off" autocapitalize="characters" aria-label="Code d'accès de l'équipe">
-    <input id="devName" class="name" placeholder="Votre nom" aria-label="Votre nom">
-    <button id="loginBtn" class="btn gold">Entrer</button>
+    <input id="pin" placeholder="VOTRE CODE" maxlength="12" autocomplete="off" autocapitalize="characters" aria-label="Votre code personnel">
+    <button id="loginBtn" class="btn gold">Se connecter</button>
+    <p style="margin:14px 0 0;font-size:14px">Chaque membre de l'équipe a son propre code, donné par le superviseur.</p>
     <div id="loginErr" role="alert"></div>
     <footer class="cr">© 2026 <a href="https://linktr.ee/benhatub?utm_source=linktree_profile_share&amp;ltsid=7d5ba265-b61e-42f3-808a-55b8817786f8" target="_blank" rel="noopener">Ben Hatub</a></footer>
   </div>
@@ -237,11 +237,11 @@ body:not(.adm-on) .adm{display:none!important}
   <p class="muted">Combien de billets chaque personne a vendus et l'argent qu'elle doit remettre.</p>
   <div class="scroll"><table><thead><tr><th>Vendeur</th><th>Billets</th><th>Montant</th></tr></thead><tbody id="bSellers"></tbody></table></div>
   <h2>Paquets de 50</h2>
-  <p class="muted">Pour suivre les paquets donnés aux vendeurs. Les colonnes Vendus et Montant se remplissent toutes seules quand un billet du paquet est enregistré dans Vendre. Écrivez le nom du responsable du paquet, puis dans Remis l'argent qu'il a déjà donné au trésorier. S'il manque de l'argent, l'appli affiche ce qui reste à récupérer.</p>
+  <p class="muted">Les colonnes Vendus et Montant se remplissent toutes seules quand un billet du paquet est enregistré dans Vendre. Le responsable du paquet et l'argent remis sont notés par les superviseurs. S'il manque de l'argent, l'appli affiche ce qui reste à récupérer.</p>
   <div class="scroll"><table><thead><tr><th>Paquet</th><th>Responsable</th><th>Vendus</th><th>Montant</th><th>Remis (KMF)</th></tr></thead><tbody id="bPacks"></tbody></table></div>
   <h2>Autres recettes</h2>
   <p class="muted">Tout l'argent qui ne vient pas d'un billet : quêtes, Mvola, dons…</p>
-  <form id="fr" class="card grid">
+  <form id="fr" class="card grid adm">
     <div><label class="f" for="rKind">Type</label><select id="rKind"><option>Quête</option><option>Mvola</option><option>Don</option><option>Autre</option></select></div>
     <div><label class="f" for="rAmt">Montant (KMF)</label><input id="rAmt" type="number" inputmode="numeric" min="0"></div>
     <div><label class="f" for="rNote">Précision</label><input id="rNote" placeholder="Ex. quête secteur Moroni"></div>
@@ -252,31 +252,32 @@ body:not(.adm-on) .adm{display:none!important}
 
 <!-- RÉGLAGES -->
 <section id="v-reglages">
-  <h2 style="margin-top:0">Ce téléphone</h2>
+  <h2 style="margin-top:0">Mon compte</h2>
   <div class="card">
-    <label class="f" for="dev">Votre nom (affiché sur vos ventes)</label>
-    <input id="dev">
+    <p style="margin:0">Connecté : <b id="meName"></b> <span class="tag" id="meRole"></span></p>
     <button class="btn ghost wide mt" id="installBtn">Installer l'appli sur l'écran d'accueil</button>
     <button class="btn ghost wide mt" id="logout">Se déconnecter de ce téléphone</button>
   </div>
-  <h2>Prix</h2>
+  <h2>Billets et prix</h2>
   <div class="card">
     <p style="margin:0" id="priceInfo"></p>
     <p class="muted" style="margin:6px 0 0" id="listInfo2"></p>
   </div>
-  <h2>Supervision</h2>
-  <div class="card adm-hide">
-    <p style="margin-top:0">Les prix, la liste des billets et la remise à zéro sont réservés au superviseur.</p>
-    <form class="manual" id="fAdm" autocomplete="off" style="margin-top:0">
-      <input id="admPin" placeholder="Code" maxlength="12" autocapitalize="characters" style="font-size:18px;letter-spacing:.1em" aria-label="Code superviseur">
-      <button class="btn" type="submit">Déverrouiller</button>
-    </form>
-  </div>
+  <p class="muted adm-hide">Les prix, le nombre de billets et l'équipe sont gérés par les superviseurs.</p>
   <div class="adm">
-    <div class="card">
-      <p style="margin-top:0"><b>Mode superviseur actif</b> sur ce téléphone.</p>
-      <button class="btn ghost wide" id="admOff">Quitter le mode superviseur</button>
+    <h2>Équipe</h2>
+    <form id="fTeam" class="card grid" autocomplete="off">
+      <div><label class="f" for="tName">Nom</label><input id="tName" required placeholder="Ex. Nadjira"></div>
+      <div><label class="f" for="tRole">Rôle</label><select id="tRole"><option value="vendeur">Équipe (vente, honneur, entrée)</option><option value="sup">Superviseur</option></select></div>
+      <div style="align-self:end"><button class="btn wide" type="submit">Créer son code</button></div>
+    </form>
+    <div id="newCode" class="card mt hidden" style="text-align:center">
+      <p style="margin:0" id="ncName"></p>
+      <p style="font-size:34px;font-weight:700;letter-spacing:.15em;margin:6px 0" id="ncCode"></p>
+      <p class="muted" style="margin:0 0 10px">Ce code ne sera plus affiché. Envoyez-le maintenant, à cette personne seulement.</p>
+      <button class="btn gold wide" id="ncShare">Envoyer le code (WhatsApp…)</button>
     </div>
+    <ul class="log mt" id="teamList"></ul>
     <h2>Nombre de billets</h2>
     <div class="card">
       <div class="grid">
@@ -293,9 +294,14 @@ body:not(.adm-on) .adm{display:none!important}
       <div><label class="f" for="pSur">Sur place (KMF)</label><input id="pSur" type="number" inputmode="numeric"></div>
       <div><label class="f" for="pVip">VIP (KMF)</label><input id="pVip" type="number" inputmode="numeric"></div>
     </div>
+    <h2>Annuler une vente</h2>
+    <form class="card manual" id="fCancel" autocomplete="off" style="margin-top:0">
+      <input id="cancelCode" maxlength="5" placeholder="N° ou V012" aria-label="Numéro du billet à annuler" style="font-size:20px">
+      <button class="btn danger" type="submit">Annuler</button>
+    </form>
     <h2>Après les essais</h2>
     <div class="card">
-      <p style="margin-top:0">Efface les entrées et les ventes faites pendant les tests. Les invités d'honneur, les paquets, les autres recettes et la liste des billets ne sont pas touchés.</p>
+      <p style="margin-top:0">Efface les entrées et les ventes faites pendant les tests. Les invités d'honneur, les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
       <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
     </div>
   </div>
