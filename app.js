@@ -94,6 +94,8 @@ async function login() {
 }
 let bootstrapping = false;
 async function bootstrap(code, email) {
+  // On vérifie d'abord que c'est bien le code superviseur, avant de créer quoi que ce soit
+  try { await timeout(setDoc(R('adm', await sha(ADM_SALT + code)), { t: serverTimestamp() }), 8000); } catch { return false; }
   let cred;
   bootstrapping = true;
   try { cred = await createUserWithEmailAndPassword(auth, email, code); } catch { bootstrapping = false; return false; }
