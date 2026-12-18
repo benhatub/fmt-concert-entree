@@ -174,11 +174,14 @@ body:not(.adm-on) .adm{display:none!important}
     <button class="btn" type="submit">Enregistrer</button>
   </form>
   <div class="res" id="saleRes"><b>Prêt</b><span>Choisissez Prévente ou Sur place, puis scannez ou tapez le numéro du billet.</span></div>
-  <h2>Mes ventes</h2>
+  <h2>Mon argent</h2>
   <div class="kpis">
-    <div class="kpi"><small>Billets vendus</small><b id="myN">0</b></div>
-    <div class="kpi"><small>Argent à remettre</small><b id="mySum">0 KMF</b></div>
+    <div class="kpi"><small>Encaissé (billets et enveloppes)</small><b id="mySum">0 KMF</b></div>
+    <div class="kpi"><small>Déjà remis au superviseur</small><b id="myRemis">0 KMF</b></div>
+    <div class="kpi top"><small>Reste à remettre</small><b id="myReste">0 KMF</b></div>
   </div>
+  <ul class="log" id="myRemList"></ul>
+  <h2>Mes ventes <span class="muted" id="myN"></span></h2>
   <ul class="log" id="myLog"><li class="muted">Aucune vente pour l'instant.</li></ul>
 </section>
 
@@ -233,12 +236,12 @@ body:not(.adm-on) .adm{display:none!important}
     <div class="kpi"><small>Autres recettes</small><b id="bOth">0</b></div>
     <div class="kpi"><small>Entrées</small><b id="bIn">0</b></div>
   </div>
-  <h2>Par vendeur</h2>
-  <p class="muted">Combien de billets chaque personne a vendus et l'argent qu'elle doit remettre.</p>
-  <div class="scroll"><table><thead><tr><th>Vendeur</th><th>Billets</th><th>Montant</th></tr></thead><tbody id="bSellers"></tbody></table></div>
-  <h2>Paquets de 50</h2>
-  <p class="muted">Les colonnes Vendus et Montant se remplissent toutes seules quand un billet du paquet est enregistré dans Vendre. Le responsable du paquet et l'argent remis sont notés par les superviseurs. S'il manque de l'argent, l'appli affiche ce qui reste à récupérer.</p>
-  <div class="scroll"><table><thead><tr><th>Paquet</th><th>Responsable</th><th>Vendus</th><th>Montant</th><th>Remis (KMF)</th></tr></thead><tbody id="bPacks"></tbody></table></div>
+  <h2>Argent par personne</h2>
+  <p class="muted">Ce que chaque membre a encaissé avec son code (billets vendus et enveloppes d'honneur), ce qu'il a déjà remis à un superviseur, et ce qu'il lui reste à remettre. Seuls les superviseurs enregistrent une remise.</p>
+  <ul class="log" id="bSellers"></ul>
+  <h2>Paquets de 50 (billets papier)</h2>
+  <p class="muted">Pour savoir qui a quel paquet et combien de billets il reste dedans. L'argent, lui, se suit par personne, juste au-dessus.</p>
+  <div class="scroll"><table><thead><tr><th>Paquet</th><th>Responsable</th><th>Vendus</th><th>Restants</th></tr></thead><tbody id="bPacks"></tbody></table></div>
   <h2>Autres recettes</h2>
   <p class="muted">Tout l'argent qui ne vient pas d'un billet : quêtes, Mvola, dons…</p>
   <form id="fr" class="card grid adm">
@@ -301,7 +304,7 @@ body:not(.adm-on) .adm{display:none!important}
     </form>
     <h2>Après les essais</h2>
     <div class="card">
-      <p style="margin-top:0">Efface les entrées et les ventes faites pendant les tests. Les invités d'honneur, les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
+      <p style="margin-top:0">Efface les entrées, les ventes et les remises faites pendant les tests. Les invités d'honneur (à supprimer un par un), les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
       <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
     </div>
   </div>
@@ -321,6 +324,6 @@ body:not(.adm-on) .adm{display:none!important}
 
 <script src="vendor/zxing.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

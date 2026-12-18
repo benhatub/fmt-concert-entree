@@ -52,7 +52,7 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 const st = {
   cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000, nbBillets: 1000, nbVip: 0 },
   codes: null, online: false, me: null, uid: null,
-  mine: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
+  mine: new Map(), myHon: new Map(), myRem: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
   live: new Set(), unsubs: []
 };
 const R = (...parts) => doc(db, 'events', EV, ...parts);
@@ -123,7 +123,10 @@ $('logout').addEventListener('click', async () => {
 
 /* ---------- onglets ---------- */
 const VIEWS = ['vendre', 'honneur', 'entree', 'bilan', 'reglages'];
+let pendingInvite = null;
 function show() {
+  const inv = location.hash.match(/^#i=(H[A-Z0-9]{5})$/i);
+  if (inv) { pendingInvite = inv[1].toUpperCase(); history.replaceState(null, '', location.pathname + '#entree'); }
   let v = (location.hash || '#vendre').slice(1);
   if (!VIEWS.includes(v)) v = 'vendre';
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
@@ -133,6 +136,14 @@ function show() {
   if (v === 'entree') { listen('scans'); listen('ventes'); listen('honneur'); }
   if (v === 'bilan') loadBilan();
   if (v === 'reglages' && isSup()) listen('team');
+  // QR d'invitation scanné avec l'appareil photo du téléphone : on demande confirmation avant de valider
+  if (pendingInvite) {
+    const code = pendingInvite; pendingInvite = null;
+    showRes('inRes', 'vipc', 'Invitation ' + code, 'Scannée avec l\'appareil photo.', [
+      { label: 'Valider l\'entrée', run: () => enterHonneur(code) },
+      { label: 'Annuler', run: () => showRes('inRes', '', 'Prêt', 'Scannez un billet ou un QR d\'invité d\'honneur.') }
+    ]);
+  }
 }
 addEventListener('hashchange', show);
 
@@ -146,6 +157,9 @@ addEventListener('online', net); addEventListener('offline', () => { st.online =
 
 /* ---------- lecture des codes ---------- */
 function normalize(raw) {
+  // Les QR d'honneur contiennent un lien vers l'appli : on en extrait le code
+  const link = String(raw || '').match(/[#?&]i=(H[A-Z0-9]{5})/i);
+  if (link) return { kind: 'h', code: link[1].toUpperCase() };
   const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const v = s.match(/^V(\d{1,3})$/);
   if (v) return { kind: 't', code: 'V' + v[1].padStart(3, '0') };
@@ -155,6 +169,7 @@ function normalize(raw) {
   return { kind: 't', code: d.length <= 4 ? pad(d) : d };
 }
 const isVip = code => /^V\d{3}$/.test(code);
+const hLink = code => location.origin + location.pathname + '#i=' + code;
 const vipTotal = () => +st.cfg.nbVip || 0;
 const numTotal = () => +st.cfg.nbBillets || 0;
 const packOf = code => /^\d+$/.test(code) ? Math.ceil(+code / (+st.cfg.packSize || 50)) : null;
@@ -265,8 +280,14 @@ $('saleCode').addEventListener('input', () => { const v = $('saleCode').value; i
 
 function drawMine() {
   const list = [...st.mine.values()].sort((a, b) => b.at - a.at);
-  $('myN').textContent = list.length;
-  $('mySum').textContent = kmf(list.reduce((s, v) => s + (+v.prix || 0), 0));
+  const env = [...st.myHon.values()], rem = [...st.myRem.values()].sort((a, b) => b.at - a.at);
+  const enc = list.reduce((s, v) => s + (+v.prix || 0), 0) + env.reduce((s, h) => s + (+h.amount || 0), 0);
+  const remis = rem.reduce((s, r) => s + (+r.amount || 0), 0);
+  $('myN').textContent = list.length ? '· ' + list.length : '';
+  $('mySum').textContent = kmf(enc) + (env.length ? ' (dont ' + env.length + ' enveloppe' + (env.length > 1 ? 's' : '') + ')' : '');
+  $('myRemis').textContent = kmf(remis);
+  $('myReste').textContent = kmf(enc - remis);
+  $('myRemList').innerHTML = rem.map(r => `<li><span>Remis à <b>${esc(r.by)}</b></span><small class="muted">${dhm(r.at)} · ${kmf(r.amount)}</small></li>`).join('');
   $('myLog').innerHTML = list.length ? list.map(v => `<li><span><b>N° ${esc(v.code)}</b> <span class="tag ${v.type === 'vip' ? 'vip' : v.type === 'surplace' ? 's' : ''}">${esc(TYPES[v.type]?.label || v.type)}</span></span><small class="muted">${dhm(v.at)} · ${kmf(v.prix)}</small></li>`).join('')
     + '<li class="muted" style="font-size:13.5px">Une erreur ? Demandez à un superviseur d\'annuler la vente.</li>' : '<li class="muted">Aucune vente pour l\'instant.</li>';
 }
@@ -314,7 +335,7 @@ async function drawCard(rec) {
   g.fillText('Foyer Nour-Zaman, Koimbani Oichili', W / 2, 404);
   const box = 600, bx = (W - box) / 2, by = 450;
   g.fillStyle = '#fff'; roundRect(g, bx, by, box, box, 36); g.fill();
-  const qr = window.qrcode(0, 'M'); qr.addData(rec.code); qr.make();
+  const qr = window.qrcode(0, 'M'); qr.addData(hLink(rec.code)); qr.make();
   const n = qr.getModuleCount(), cell = Math.floor((box - 80) / n), off = bx + (box - cell * n) / 2, offY = by + (box - cell * n) / 2;
   g.fillStyle = '#0f2724';
   for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) if (qr.isDark(r, col)) g.fillRect(off + col * cell, offY + r * cell, cell, cell);
@@ -512,11 +533,21 @@ async function loadBilan() {
     $('bOth').textContent = kmf(sum(oth));
     $('bIn').textContent = nIn === null ? String(st.scans.size || '–') : String(nIn);
     $('bTot').textContent = kmf(sum(ventes) + sum(hon) + sum(oth));
-    const sellers = new Map();
-    for (const x of ventes) { const s = sellers.get(x.by) || { n: 0, m: 0 }; s.n++; s.m += +x.prix || 0; sellers.set(x.by, s); }
-    $('bSellers').innerHTML = sellers.size ? [...sellers].sort((a, b) => b[1].m - a[1].m).map(([k, s]) => `<tr><td>${esc(k)}</td><td>${s.n}</td><td>${kmf(s.m)}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">Aucune vente.</td></tr>';
+    const rem = (await get('remises')).docs.map(d => ({ id: d.id, ...d.data() }));
+    const people = new Map();
+    const person = (uid, name) => { const k = uid || name; if (!people.has(k)) people.set(k, { uid, name, n: 0, env: 0, enc: 0, remis: 0 }); const p = people.get(k); if (name) p.name = name; return p; };
+    for (const x of ventes) { const p = person(x.uid, x.by); p.n++; p.enc += +x.prix || 0; }
+    for (const x of hon) { const p = person(x.uid, x.by); p.env++; p.enc += +x.amount || 0; }
+    for (const x of rem) { const p = person(x.uid, x.name); p.remis += +x.amount || 0; }
+    const sup = isSup();
+    $('bSellers').innerHTML = people.size ? [...people.values()].sort((a, b) => (b.enc - b.remis) - (a.enc - a.remis)).map(p => {
+      const reste = p.enc - p.remis;
+      return `<li><span><b>${esc(p.name)}</b><br><small class="muted">${p.n} billet${p.n > 1 ? 's' : ''}${p.env ? ' · ' + p.env + ' enveloppe' + (p.env > 1 ? 's' : '') : ''} · encaissé ${kmf(p.enc)} · remis ${kmf(p.remis)}</small><br>
+        <b style="color:${reste > 0 ? 'var(--bad)' : 'var(--ok)'}">${reste > 0 ? 'Reste à remettre ' + kmf(reste) : 'Tout est remis'}</b></span>
+        ${sup && p.uid ? `<button type="button" class="btn ghost" style="min-height:40px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button>` : ''}</li>`;
+    }).join('') : '<li class="muted">Aucune vente pour l\'instant.</li>';
     lastSold = new Map();
-    for (const x of ventes) { if (!x.pack) continue; const s = lastSold.get(x.pack) || { n: 0, m: 0 }; s.n++; s.m += +x.prix || 0; lastSold.set(x.pack, s); }
+    for (const x of ventes) { if (!x.pack) continue; lastSold.set(x.pack, (lastSold.get(x.pack) || 0) + 1); }
     drawPacks();
     drawRec();
     $('bilanAt').textContent = 'Mis à jour à ' + hm(Date.now()) + (isOnline() ? '' : ' · hors ligne, chiffres partiels');
@@ -528,22 +559,28 @@ function drawPacks() {
   const size = +st.cfg.packSize || 50, total = numTotal(), n = Math.ceil(total / size), sup = isSup();
   let html = '';
   for (let i = 1; i <= n; i++) {
-    const d = st.packs.get('p' + i) || {}, s = lastSold.get(i) || { n: 0, m: 0 };
-    const gap = s.m - (+d.remis || 0);
+    const d = st.packs.get('p' + i) || {}, sold = lastSold.get(i) || 0, inPack = Math.min(total, i * size) - (i - 1) * size;
     const holder = sup ? `<input data-f="holder" value="${esc(d.holder || '')}" placeholder="Nom" aria-label="Responsable du paquet ${i}">` : esc(d.holder || '–');
-    const remis = sup ? `<input data-f="remis" type="number" inputmode="numeric" min="0" value="${d.remis ?? ''}" placeholder="0" aria-label="Argent remis pour le paquet ${i}">` : kmf(d.remis || 0);
-    html += `<tr data-p="${i}"><td><b>${i}</b><br><small class="muted">${pad((i - 1) * size + 1)}-${pad(Math.min(total, i * size))}</small></td>
-      <td>${holder}</td><td>${s.n}</td><td>${kmf(s.m)}${gap > 0 && d.remis != null ? `<br><small style="color:var(--bad)">reste ${kmf(gap)}</small>` : ''}</td><td>${remis}</td></tr>`;
+    html += `<tr data-p="${i}"><td><b>${i}</b><br><small class="muted">${pad((i - 1) * size + 1)}-${pad(Math.min(total, i * size))}</small></td><td>${holder}</td><td>${sold}</td><td>${inPack - sold}</td></tr>`;
   }
   $('bPacks').innerHTML = html;
 }
 $('bPacks').addEventListener('change', e => {
-  const el = e.target, row = el.closest('tr[data-p]'); if (!row || !el.dataset.f) return;
-  const id = 'p' + row.dataset.p, f = el.dataset.f;
-  const val = f === 'holder' ? el.value.trim() : (el.value === '' ? null : Math.max(0, +el.value));
-  const cur = { ...(st.packs.get(id) || {}), [f]: val, at: Date.now(), by: myName(), uid: st.uid };
-  setDoc(R('packs', id), cur).then(() => { st.packs.set(id, cur); drawPacks(); toast('Paquet ' + row.dataset.p + ' enregistré.'); })
+  const el = e.target, row = el.closest('tr[data-p]'); if (!row || el.dataset.f !== 'holder') return;
+  const id = 'p' + row.dataset.p;
+  const cur = { ...(st.packs.get(id) || {}), holder: el.value.trim(), at: Date.now(), by: myName(), uid: st.uid };
+  setDoc(R('packs', id), cur).then(() => { st.packs.set(id, cur); toast('Paquet ' + row.dataset.p + ' enregistré.'); })
     .catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'));
+});
+$('bSellers').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-remise]'); if (!b) return;
+  const raw = prompt('Argent remis par ' + b.dataset.name + ' (KMF) :', b.dataset.reste > 0 ? b.dataset.reste : '');
+  const amount = Math.round(+String(raw || '').replace(/\s/g, ''));
+  if (!amount || amount <= 0) return;
+  try {
+    await timeout(setDoc(R('remises', 'm' + Date.now()), { uid: b.dataset.remise, name: b.dataset.name, amount, at: Date.now(), by: myName(), byUid: st.uid }), 8000);
+    toast('Remise de ' + kmf(amount) + ' enregistrée pour ' + b.dataset.name + '.'); loadBilan();
+  } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'); }
 });
 $('fr').addEventListener('submit', e => {
   e.preventDefault();
@@ -669,13 +706,13 @@ $('resetBtn').addEventListener('click', async () => {
   if (Date.now() - resetArm > 4000) { resetArm = Date.now(); $('resetBtn').textContent = 'Appuyez encore pour confirmer'; setTimeout(() => $('resetBtn').textContent = RESET_TXT, 4000); return; }
   $('resetBtn').textContent = 'Effacement…';
   try {
-    for (const name of ['scans', 'ventes', 'doublons', 'annulations']) {
+    for (const name of ['scans', 'ventes', 'doublons', 'annulations', 'remises']) {
       const snap = await getDocsFromServer(C(name));
       let batch = writeBatch(db), n = 0;
       for (const d of snap.docs) { batch.delete(d.ref); if (++n % 400 === 0) { await batch.commit(); batch = writeBatch(db); } }
       await batch.commit();
     }
-    st.scans.clear(); st.ventes.clear(); st.mine.clear(); drawMine(); drawEntree(); toast('Entrées et ventes de test effacées.');
+    st.scans.clear(); st.ventes.clear(); st.mine.clear(); st.myRem.clear(); drawMine(); drawEntree(); toast('Entrées, ventes et remises de test effacées.');
   } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Effacement impossible : vérifiez la connexion.'); }
   $('resetBtn').textContent = RESET_TXT;
 });
@@ -718,6 +755,8 @@ function enterApp() {
   }, () => { st.online = false; net(); }));
   keep(onSnapshot(R('config', 'billets'), s => { st.codes = s.exists() ? new Set(s.data().codes || []) : null; drawList(); }, () => {}));
   keep(onSnapshot(query(C('ventes'), where('uid', '==', st.uid)), s => { st.mine = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
+  keep(onSnapshot(query(C('honneur'), where('uid', '==', st.uid)), s => { st.myHon = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
+  keep(onSnapshot(query(C('remises'), where('uid', '==', st.uid)), s => { st.myRem = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
   show();
 }
 function showLogin(msg) {
