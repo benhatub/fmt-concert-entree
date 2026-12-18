@@ -1,0 +1,17 @@
+{
+  "name": "Entrée Concert pour Fardati",
+  "short_name": "Entrée FMT",
+  "description": "Contrôle des billets à l'entrée du Concert pour Fardati, Fondation Mbae Trambwe.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F5F56",
+  "theme_color": "#0F5F56",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
