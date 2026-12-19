@@ -123,10 +123,12 @@ $('logout').addEventListener('click', async () => {
 
 /* ---------- onglets ---------- */
 const VIEWS = ['vendre', 'honneur', 'entree', 'bilan', 'reglages'];
-let pendingInvite = null;
+let pendingInvite = null, pendingTicket = null;
 function show() {
   const inv = location.hash.match(/^#i=(H[A-Z0-9]{5})$/i);
   if (inv) { pendingInvite = inv[1].toUpperCase(); history.replaceState(null, '', location.pathname + '#entree'); }
+  const tk = location.hash.match(/^#t=(\d{4}|V\d{3})$/i);
+  if (tk) { pendingTicket = tk[1].toUpperCase(); history.replaceState(null, '', location.pathname + '#entree'); }
   let v = (location.hash || '#vendre').slice(1);
   if (!VIEWS.includes(v)) v = 'vendre';
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
@@ -137,6 +139,7 @@ function show() {
   if (v === 'bilan') loadBilan();
   if (v === 'reglages' && isSup()) listen('team');
   // QR d'invitation scanné avec l'appareil photo du téléphone : on demande confirmation avant de valider
+  if (pendingTicket) { const code = pendingTicket; pendingTicket = null; ticketLink(code); }
   if (pendingInvite) {
     const code = pendingInvite; pendingInvite = null;
     showRes('inRes', 'vipc', 'Invitation ' + code, 'Scannée avec l\'appareil photo.', [
@@ -160,6 +163,9 @@ function normalize(raw) {
   // Les QR d'honneur contiennent un lien vers l'appli : on en extrait le code
   const link = String(raw || '').match(/[#?&]i=(H[A-Z0-9]{5})/i);
   if (link) return { kind: 'h', code: link[1].toUpperCase() };
+  // Les QR des billets contiennent aussi un lien : …#t=0001 ou …#t=V001
+  const tl = String(raw || '').match(/[#?&]t=(\d{4}|V\d{3})/i);
+  if (tl) return { kind: 't', code: tl[1].toUpperCase() };
   const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const v = s.match(/^V(\d{1,3})$/);
   if (v) return { kind: 't', code: 'V' + v[1].padStart(3, '0') };
@@ -218,6 +224,31 @@ async function conflict(coll, id, rec) {
     if (coll === 'ventes') { st.mine.delete(id); drawMine(); }
     toast('Attention : le N° ' + id + ' avait déjà été enregistré par ' + (d?.by || 'un autre téléphone') + '.');
   } catch {}
+}
+
+/* ---------- billet scanné avec l'appareil photo du téléphone ---------- */
+// L'appli regarde où en est le billet et propose la bonne action : vendre, faire entrer, ou refuser
+async function ticketLink(code) {
+  showRes('inRes', '', 'Billet N° ' + code, 'Vérification…');
+  if (!known(code)) { showRes('inRes', 'warn', 'Billet inconnu', 'N° ' + code + ' ne fait pas partie des billets prévus.'); return; }
+  let scan = null, vente = null;
+  try {
+    const [a, b] = await timeout(Promise.all([getDoc(R('scans', code)), getDoc(R('ventes', code))]), 6000);
+    scan = a.exists() ? a.data() : null; vente = b.exists() ? b.data() : null;
+  } catch { scan = st.scans.get(code) || null; vente = st.ventes.get(code) || null; }
+  if (scan) { showRes('inRes', 'bad', 'Déjà entré', 'N° ' + code + ' passé à ' + hm(scan.at) + ' · ' + (scan.by || '')); return; }
+  if (vente) {
+    showRes('inRes', vente.type === 'vip' ? 'vipc' : 'ok', 'Billet vendu · ' + (TYPES[vente.type]?.label || ''), 'N° ' + code + ' vendu par ' + (vente.by || '?') + '. Pas encore entré.', [
+      { label: 'Valider l\'entrée', run: () => enter(code) },
+      { label: 'Fermer', run: () => showRes('inRes', '', 'Prêt', 'Scannez un billet ou un QR d\'invité d\'honneur.') }
+    ]);
+    return;
+  }
+  const sellBtn = t => ({ label: 'Vendre · ' + TYPES[t].label + ' ' + kmf(st.cfg[TYPES[t].prix]), run: async () => { await sell(code, { type: t, box: 'inRes' }) !== false && showRes('inRes', t === 'vip' ? 'vipc' : 'ok', 'Vente enregistrée', 'N° ' + code + ' · ' + TYPES[t].label + ' · ' + kmf(st.cfg[TYPES[t].prix])); } });
+  showRes('inRes', 'warn', 'Billet pas encore vendu', 'N° ' + code + '. Que voulez-vous faire ?', [
+    ...(isVip(code) ? [sellBtn('vip')] : [sellBtn('prevente'), sellBtn('surplace')]),
+    { label: 'Fermer', run: () => showRes('inRes', '', 'Prêt', 'Scannez un billet ou un QR d\'invité d\'honneur.') }
+  ]);
 }
 
 /* ---------- VENDRE ---------- */
