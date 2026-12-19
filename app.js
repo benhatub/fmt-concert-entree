@@ -25,7 +25,7 @@ const TYPES = {
   vip: { label: 'VIP', prix: 'prixVip' },
   surplace: { label: 'Sur place', prix: 'prixSurPlace' }
 };
-const ROLES = { sup: 'Superviseur', vendeur: 'Équipe' };
+const ROLES = { sup: 'Superviseur', vendeur: 'Équipe', vip: 'Vendeur VIP' };
 const H_ALPHA = 'ACDEFGHJKMNPQRTUVWXY3479';
 
 const $ = id => document.getElementById(id);
@@ -59,6 +59,8 @@ const R = (...parts) => doc(db, 'events', EV, ...parts);
 const C = name => collection(db, 'events', EV, name);
 const myName = () => st.me?.name || 'Moi';
 const isSup = () => st.me?.role === 'sup';
+const isVipSeller = () => st.me?.role === 'vip';
+const canSellVip = () => isSup() || isVipSeller();     // seul le vendeur VIP (et les superviseurs) vendent les VIP
 const isOnline = () => navigator.onLine !== false && st.online;
 const denied = e => e && e.code === 'permission-denied';
 
@@ -226,6 +228,26 @@ async function conflict(coll, id, rec) {
   } catch {}
 }
 
+/* ---------- fiche d'argent d'une personne (un seul total, détail clair) ---------- */
+function newPerson(uid, name, role) { return { uid, name, role, prevente: { n: 0, m: 0 }, surplace: { n: 0, m: 0 }, vip: { n: 0, m: 0 }, hon: { n: 0, m: 0 }, remis: 0, last: null, packs: [] }; }
+function addSale(p, v) { const c = p[v.type] || p.prevente; c.n++; c.m += +v.prix || 0; }
+function addEnv(p, h) { p.hon.n++; p.hon.m += +h.amount || 0; }
+function addRemise(p, r) { p.remis += +r.amount || 0; if (!p.last || r.at > p.last.at) p.last = r; }
+const totalOf = p => p.prevente.m + p.surplace.m + p.vip.m + p.hon.m;
+function personCard(p, opts = {}) {
+  const line = (label, c, unit) => c.n ? `<div class="ln"><span>${label} : ${c.n}${unit ? ' × ' + kmf(unit) : ''}</span><span>${kmf(c.m)}</span></div>` : '';
+  const tot = totalOf(p), reste = tot - p.remis;
+  const lines = line('Préventes', p.prevente, st.cfg.prixPrevente) + line('Sur place', p.surplace, st.cfg.prixSurPlace) + line('VIP', p.vip, st.cfg.prixVip)
+    + (p.hon.n ? `<div class="ln"><span>Enveloppes d'honneur : ${p.hon.n}</span><span>${kmf(p.hon.m)}</span></div>` : '');
+  return `<div class="pcard"><div class="ph"><span><b>${esc(p.name)}</b>${p.role && p.role !== 'vendeur' ? ` <span class="tag ${p.role === 'vip' ? 'vip' : 'h'}">${ROLES[p.role] || ''}</span>` : ''}</span>
+      ${opts.remiseBtn && p.uid ? `<button type="button" class="btn ghost" style="min-height:40px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button>` : ''}</div>
+    ${lines || '<div class="ln"><span>Rien encaissé pour l\'instant</span><span></span></div>'}
+    <div class="ln tot"><span style="color:inherit">Total encaissé</span><span>${kmf(tot)}</span></div>
+    <div class="ln"><span>Déjà remis${p.last ? ' (dernière remise le ' + dhm(p.last.at) + ' à ' + esc(p.last.by) + ')' : ''}</span><span>${kmf(p.remis)}</span></div>
+    <div class="ln"><span class="reste ${reste > 0 ? 'due' : 'ok'}" style="color:inherit">${reste > 0 ? 'Reste à remettre' : tot ? 'Tout est remis' : 'Rien à remettre'}</span><span class="reste ${reste > 0 ? 'due' : 'ok'}">${reste > 0 ? kmf(reste) : ''}</span></div>
+    ${p.packs.length ? `<div class="pk">Paquet${p.packs.length > 1 ? 's' : ''} confié${p.packs.length > 1 ? 's' : ''} : ${p.packs.join(', ')}</div>` : ''}</div>`;
+}
+
 /* ---------- billet scanné avec l'appareil photo du téléphone ---------- */
 // L'appli regarde où en est le billet et propose la bonne action : vendre, faire entrer, ou refuser
 async function ticketLink(code) {
@@ -246,7 +268,7 @@ async function ticketLink(code) {
   }
   const sellBtn = t => ({ label: 'Vendre · ' + TYPES[t].label + ' ' + kmf(st.cfg[TYPES[t].prix]), run: async () => { await sell(code, { type: t, box: 'inRes' }) !== false && showRes('inRes', t === 'vip' ? 'vipc' : 'ok', 'Vente enregistrée', 'N° ' + code + ' · ' + TYPES[t].label + ' · ' + kmf(st.cfg[TYPES[t].prix])); } });
   showRes('inRes', 'warn', 'Billet pas encore vendu', 'N° ' + code + '. Que voulez-vous faire ?', [
-    ...(isVip(code) ? [sellBtn('vip')] : [sellBtn('prevente'), sellBtn('surplace')]),
+    ...(isVip(code) ? (canSellVip() ? [sellBtn('vip')] : []) : (isVipSeller() ? [] : [sellBtn('prevente'), sellBtn('surplace')])),
     { label: 'Fermer', run: () => showRes('inRes', '', 'Prêt', 'Scannez un billet ou un QR d\'invité d\'honneur.') }
   ]);
 }
@@ -257,11 +279,16 @@ function drawTypes() {
   $('lblPre').textContent = kmf(st.cfg.prixPrevente);
   $('lblVip').textContent = kmf(st.cfg.prixVip);
   $('lblSur').textContent = kmf(st.cfg.prixSurPlace);
-  document.querySelectorAll('#saleType button').forEach(b => b.classList.toggle('on', b.dataset.t === saleType));
+  if (isVipSeller()) saleType = 'vip';
+  else if (!canSellVip() && saleType === 'vip') saleType = 'prevente';
+  document.querySelectorAll('#saleType button').forEach(b => {
+    b.classList.toggle('on', b.dataset.t === saleType);
+    b.classList.toggle('hidden', isVipSeller() ? b.dataset.t !== 'vip' : (b.dataset.t === 'vip' && !canSellVip()));
+  });
   $('saleCode').placeholder = saleType === 'vip' ? 'N° VIP (ex. 12)' : 'N° 0000';
   $('vipInfo').textContent = saleType === 'vip'
     ? (vipTotal() ? 'Billets VIP V001 à V' + String(vipTotal()).padStart(3, '0') + '. Tapez juste le numéro, ex. 12 pour V012.' : 'Le nombre de billets VIP n\'est pas encore fixé par le superviseur.')
-    : 'Les billets VIP scannés sont reconnus tout seuls.';
+    : (canSellVip() ? 'Les billets VIP scannés sont reconnus tout seuls.' : 'Les billets VIP sont vendus uniquement par le vendeur VIP.');
 }
 $('saleType').addEventListener('click', e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
@@ -282,6 +309,8 @@ async function sell(raw, opts = {}) {
   if (n.kind === 'h') { showRes(box, 'warn', 'Code d\'invitation', 'Les invitations d\'honneur se gèrent dans l\'onglet Honneur.'); return false; }
   if (mode === 'vip' && !isVip(n.code)) { showRes(box, 'warn', 'Billet normal', 'N° ' + n.code + ' n\'est pas un billet VIP. Choisissez Prévente ou Sur place.'); return false; }
   const code = n.code;
+  if (isVip(code) && !canSellVip()) { showRes(box, 'warn', 'Billet VIP', 'N° ' + code + ' : les billets VIP sont vendus uniquement par le vendeur VIP.'); return false; }
+  if (isVipSeller() && !isVip(code)) { showRes(box, 'warn', 'Billet normal', 'N° ' + code + ' : votre code sert uniquement aux billets VIP.'); return false; }
   const type = isVip(code) ? 'vip' : mode;
   if (!known(code)) { showRes(box, 'warn', 'Billet inconnu', 'N° ' + code + ' ne fait pas partie des billets prévus.'); return false; }
   const rec = { code, type, prix: +st.cfg[TYPES[type].prix] || 0, by: myName(), uid: st.uid, at: Date.now(), pack: packOf(code) };
@@ -311,13 +340,12 @@ $('saleCode').addEventListener('input', () => { const v = $('saleCode').value; i
 
 function drawMine() {
   const list = [...st.mine.values()].sort((a, b) => b.at - a.at);
-  const env = [...st.myHon.values()], rem = [...st.myRem.values()].sort((a, b) => b.at - a.at);
-  const enc = list.reduce((s, v) => s + (+v.prix || 0), 0) + env.reduce((s, h) => s + (+h.amount || 0), 0);
-  const remis = rem.reduce((s, r) => s + (+r.amount || 0), 0);
+  const me = newPerson(st.uid, myName(), st.me?.role);
+  list.forEach(v => addSale(me, v)); st.myHon.forEach(h => addEnv(me, h)); st.myRem.forEach(r => addRemise(me, r));
+  for (const [id, d] of st.packs) if (d.holderUid && d.holderUid === st.uid) me.packs.push(id.slice(1));
+  $('myCard').innerHTML = personCard(me);
   $('myN').textContent = list.length ? '· ' + list.length : '';
-  $('mySum').textContent = kmf(enc) + (env.length ? ' (dont ' + env.length + ' enveloppe' + (env.length > 1 ? 's' : '') + ')' : '');
-  $('myRemis').textContent = kmf(remis);
-  $('myReste').textContent = kmf(enc - remis);
+  const rem = [...st.myRem.values()].sort((a, b) => b.at - a.at);
   $('myRemList').innerHTML = rem.map(r => `<li><span>Remis à <b>${esc(r.by)}</b></span><small class="muted">${dhm(r.at)} · ${kmf(r.amount)}</small></li>`).join('');
   $('myLog').innerHTML = list.length ? list.map(v => `<li><span><b>N° ${esc(v.code)}</b> <span class="tag ${v.type === 'vip' ? 'vip' : v.type === 'surplace' ? 's' : ''}">${esc(TYPES[v.type]?.label || v.type)}</span></span><small class="muted">${dhm(v.at)} · ${kmf(v.prix)}</small></li>`).join('')
     + '<li class="muted" style="font-size:13.5px">Une erreur ? Demandez à un superviseur d\'annuler la vente.</li>' : '<li class="muted">Aucune vente pour l\'instant.</li>';
@@ -430,7 +458,7 @@ async function enter(raw) {
   if (!v) {
     const t = isVip(code) ? 'vip' : 'surplace';
     showRes('inRes', 'warn', 'Billet non enregistré', 'N° ' + code + ' n\'a pas été noté comme vendu.', [
-      { label: 'Vendu ici · ' + kmf(st.cfg[TYPES[t].prix]), run: async () => { if (await sell(code, { type: t, box: 'inRes' }) !== false) admit(code, { type: t }); } },
+      ...((t === 'vip' ? canSellVip() : !isVipSeller()) ? [{ label: 'Vendu ici · ' + kmf(st.cfg[TYPES[t].prix]), run: async () => { if (await sell(code, { type: t, box: 'inRes' }) !== false) admit(code, { type: t }); } }] : []),
       { label: 'Laisser entrer', run: () => admit(code, { type: null, nonVendu: true }) },
       { label: 'Refuser', run: () => showRes('inRes', '', 'Entrée refusée', 'N° ' + code) }
     ]);
@@ -564,19 +592,24 @@ async function loadBilan() {
     $('bOth').textContent = kmf(sum(oth));
     $('bIn').textContent = nIn === null ? String(st.scans.size || '–') : String(nIn);
     $('bTot').textContent = kmf(sum(ventes) + sum(hon) + sum(oth));
-    const rem = (await get('remises')).docs.map(d => ({ id: d.id, ...d.data() }));
+    const [remSnap, teamSnap] = await Promise.all([get('remises'), get('vendeurs')]);
+    st.team = new Map(teamSnap.docs.map(d => [d.id, d.data()]));
     const people = new Map();
-    const person = (uid, name) => { const k = uid || name; if (!people.has(k)) people.set(k, { uid, name, n: 0, env: 0, enc: 0, remis: 0 }); const p = people.get(k); if (name) p.name = name; return p; };
-    for (const x of ventes) { const p = person(x.uid, x.by); p.n++; p.enc += +x.prix || 0; }
-    for (const x of hon) { const p = person(x.uid, x.by); p.env++; p.enc += +x.amount || 0; }
-    for (const x of rem) { const p = person(x.uid, x.name); p.remis += +x.amount || 0; }
+    const person = (uid, name) => {
+      const k = uid || name;
+      if (!people.has(k)) { const t = st.team.get(uid); people.set(k, newPerson(uid, t?.name || name, t?.role)); }
+      return people.get(k);
+    };
+    // Tous les membres actifs de l'équipe (vendeurs et vendeur VIP) figurent dans la liste, même sans vente
+    for (const [uid, t] of st.team) if (t.actif && t.role !== 'sup') person(uid, t.name);
+    for (const x of ventes) addSale(person(x.uid, x.by), x);
+    for (const x of hon) addEnv(person(x.uid, x.by), x);
+    for (const x of remSnap.docs.map(d => d.data())) addRemise(person(x.uid, x.name), x);
+    for (const [id, d] of st.packs) if (d.holderUid) person(d.holderUid, d.holder).packs.push(id.slice(1));
     const sup = isSup();
-    $('bSellers').innerHTML = people.size ? [...people.values()].sort((a, b) => (b.enc - b.remis) - (a.enc - a.remis)).map(p => {
-      const reste = p.enc - p.remis;
-      return `<li><span><b>${esc(p.name)}</b><br><small class="muted">${p.n} billet${p.n > 1 ? 's' : ''}${p.env ? ' · ' + p.env + ' enveloppe' + (p.env > 1 ? 's' : '') : ''} · encaissé ${kmf(p.enc)} · remis ${kmf(p.remis)}</small><br>
-        <b style="color:${reste > 0 ? 'var(--bad)' : 'var(--ok)'}">${reste > 0 ? 'Reste à remettre ' + kmf(reste) : 'Tout est remis'}</b></span>
-        ${sup && p.uid ? `<button type="button" class="btn ghost" style="min-height:40px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button>` : ''}</li>`;
-    }).join('') : '<li class="muted">Aucune vente pour l\'instant.</li>';
+    $('bSellers').innerHTML = people.size ? [...people.values()]
+      .sort((a, b) => (totalOf(b) - b.remis) - (totalOf(a) - a.remis) || totalOf(b) - totalOf(a) || a.name.localeCompare(b.name))
+      .map(p => personCard(p, { remiseBtn: sup })).join('') : '<p class="muted">Aucun membre pour l\'instant.</p>';
     lastSold = new Map();
     for (const x of ventes) { if (!x.pack) continue; lastSold.set(x.pack, (lastSold.get(x.pack) || 0) + 1); }
     drawPacks();
@@ -591,7 +624,9 @@ function drawPacks() {
   let html = '';
   for (let i = 1; i <= n; i++) {
     const d = st.packs.get('p' + i) || {}, sold = lastSold.get(i) || 0, inPack = Math.min(total, i * size) - (i - 1) * size;
-    const holder = sup ? `<input data-f="holder" value="${esc(d.holder || '')}" placeholder="Nom" aria-label="Responsable du paquet ${i}">` : esc(d.holder || '–');
+    const opts = [...st.team.entries()].filter(([, t]) => t.actif && t.role !== 'vip').sort((a, b) => a[1].name.localeCompare(b[1].name))
+      .map(([uid, t]) => `<option value="${esc(uid)}"${d.holderUid === uid ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+    const holder = sup ? `<select data-f="holder" aria-label="Responsable du paquet ${i}"><option value="">Personne</option>${opts}</select>` : esc(d.holder || '–');
     html += `<tr data-p="${i}"><td><b>${i}</b><br><small class="muted">${pad((i - 1) * size + 1)}-${pad(Math.min(total, i * size))}</small></td><td>${holder}</td><td>${sold}</td><td>${inPack - sold}</td></tr>`;
   }
   $('bPacks').innerHTML = html;
@@ -599,8 +634,9 @@ function drawPacks() {
 $('bPacks').addEventListener('change', e => {
   const el = e.target, row = el.closest('tr[data-p]'); if (!row || el.dataset.f !== 'holder') return;
   const id = 'p' + row.dataset.p;
-  const cur = { ...(st.packs.get(id) || {}), holder: el.value.trim(), at: Date.now(), by: myName(), uid: st.uid };
-  setDoc(R('packs', id), cur).then(() => { st.packs.set(id, cur); toast('Paquet ' + row.dataset.p + ' enregistré.'); })
+  const t = st.team.get(el.value);
+  const cur = { ...(st.packs.get(id) || {}), holder: t ? t.name : '', holderUid: el.value || null, at: Date.now(), by: myName(), uid: st.uid };
+  setDoc(R('packs', id), cur).then(() => { st.packs.set(id, cur); toast('Paquet ' + row.dataset.p + (t ? ' confié à ' + t.name : ' sans responsable') + '.'); loadBilan(); })
     .catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'));
 });
 $('bSellers').addEventListener('click', async e => {
@@ -774,7 +810,7 @@ function applyMe() {
   $('who').textContent = myName();
   $('meName').textContent = myName();
   $('meRole').textContent = ROLES[st.me?.role] || '';
-  drawHon(); drawPacks(); drawRec();
+  drawHon(); drawPacks(); drawRec(); drawTypes(); drawMine();
 }
 function enterApp() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
