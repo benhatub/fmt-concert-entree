@@ -528,30 +528,58 @@ function onCode(text) {
   lastCode = n.code; lastAt = now;
   if (scanMode === 'vendre') sell(n.code); else enter(text);
 }
+// Caméra en Full HD + mise au point continue : les QR des billets sont petits (1,5 cm), il faut assez de pixels
+let decoder = null;
+function makeDecoder() {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.QR_CODE, ZXing.BarcodeFormat.CODE_128]);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  const zx = new ZXing.MultiFormatReader(); zx.setHints(hints);
+  let flip = 0;
+  return function decode(video) {
+    const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
+    flip = (flip + 1) % 3;
+    // 2 fois sur 3 : le carré central (le cadre affiché) à pleine résolution ; 1 fois sur 3 : l'image entière
+    let sx = 0, sy = 0, sw = vw, sh = vh;
+    if (flip) { const c = Math.round(Math.min(vw, vh) * 0.75); sx = (vw - c) / 2; sy = (vh - c) / 2; sw = sh = c; }
+    const k = Math.min(1, 1000 / Math.max(sw, sh));
+    canvas.width = Math.round(sw * k); canvas.height = Math.round(sh * k);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    try {
+      const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)));
+      return zx.decodeWithState(bmp).getText();
+    } catch { return null; } finally { zx.reset(); }
+  };
+}
 async function openScan(mode) {
   scanMode = mode; pending = null; beep(true);
-  $('scanHint').textContent = mode === 'vendre' ? 'Vente ' + TYPES[saleType].label + ' · placez le code dans le cadre' : 'Entrée · placez le billet ou le QR dans le cadre';
+  $('scanHint').textContent = (mode === 'vendre' ? 'Vente ' + TYPES[saleType].label : 'Entrée') + ' · QR dans le cadre, à 15-20 cm';
   $('scanner').classList.remove('hidden');
   const video = $('video');
   try {
-    const formats = window.BarcodeDetector ? await BarcodeDetector.getSupportedFormats?.() || [] : [];
-    if (formats.includes('code_128') && formats.includes('qr_code')) {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-      video.srcObject = stream; await video.play();
-      const det = new BarcodeDetector({ formats: ['code_128', 'qr_code'] });
-      const tick = async () => {
-        if (!stream) return;
-        try { const r = await det.detect(video); if (r[0]) onCode(r[0].rawValue); } catch {}
-        loopT = setTimeout(tick, 120);
-      };
-      tick();
-    } else if (window.ZXing) {
-      const hints = new Map();
-      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.QR_CODE]);
-      hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
-      reader = new ZXing.BrowserMultiFormatReader(hints, 150);
-      await reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, video, r => { if (r) onCode(r.getText()); });
-    } else throw new Error('no-lib');
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    video.setAttribute('playsinline', ''); video.muted = true; video.srcObject = stream; await video.play();
+    const track = stream.getVideoTracks()[0];
+    try {
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (caps.focusMode && caps.focusMode.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    } catch {}
+    // Détecteur intégré au téléphone (Android) s'il sait lire les QR, sinon lecture par ZXing (iPhone)
+    const formats = window.BarcodeDetector && BarcodeDetector.getSupportedFormats ? await BarcodeDetector.getSupportedFormats().catch(() => []) : [];
+    const det = formats.includes('qr_code') ? new BarcodeDetector({ formats: formats.includes('code_128') ? ['qr_code', 'code_128'] : ['qr_code'] }) : null;
+    if (!det && !window.ZXing) throw new Error('no-lib');
+    decoder = decoder || (window.ZXing ? makeDecoder() : null);
+    const tick = async () => {
+      if (!stream) return;
+      let text = null;
+      if (det) { try { const r = await det.detect(video); if (r[0]) text = r[0].rawValue; } catch {} }
+      if (!text && decoder && (!det || Math.random() < 0.3)) text = decoder(video);
+      if (text) onCode(text);
+      loopT = setTimeout(tick, det ? 100 : 60);
+    };
+    tick();
   } catch (e) {
     closeScan();
     toast(e && e.name === 'NotAllowedError' ? 'Autorisez l\'accès à la caméra dans les réglages du navigateur.' : 'Caméra indisponible : tapez le numéro.');
