@@ -841,7 +841,7 @@ function applyMe() {
   drawHon(); drawPacks(); drawRec(); drawTypes(); drawMine();
 }
 function enterApp() {
-  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  hideSplash(); $('login').classList.add('hidden'); $('app').classList.remove('hidden');
   applyMe(); drawCfg(); drawMine(); drawEntree(); net();
   const keep = u => st.unsubs.push(u);
   keep(onSnapshot(R('config', 'main'), { includeMetadataChanges: true }, s => {
@@ -854,17 +854,29 @@ function enterApp() {
   keep(onSnapshot(query(C('remises'), where('uid', '==', st.uid)), s => { st.myRem = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
   show();
 }
+// Au démarrage, un écran d'attente aux couleurs de la Fondation s'affiche le temps que le téléphone
+// retrouve la session : la page de connexion n'apparaît que si personne n'est connecté
+const hideSplash = () => $('splash').classList.add('hidden');
+const MEKEY = 'fmt_me';
+const cachedMe = uid => { try { const c = JSON.parse(localStorage.getItem(MEKEY) || 'null'); return c && c.uid === uid ? c.me : null; } catch { return null; } };
+const saveMe = (uid, me) => { try { localStorage.setItem(MEKEY, JSON.stringify({ uid, me })); } catch {} };
 function showLogin(msg) {
-  stopAll(); st.me = null;
+  stopAll(); st.me = null; hideSplash();
+  try { localStorage.removeItem(MEKEY); } catch {}
   $('app').classList.add('hidden'); $('login').classList.remove('hidden');
   $('loginErr').textContent = msg || '';
 }
+setTimeout(() => { if (!started && !$('splash').classList.contains('hidden')) showLogin(); }, 10000);
 
 let started = false, meUnsub = null;
 onAuthStateChanged(auth, user => {
   if (meUnsub) { meUnsub(); meUnsub = null; }
   if (!user) { started = false; showLogin(); return; }
   st.uid = user.uid;
+  // Déjà connecté sur ce téléphone : on ouvre l'appli tout de suite avec le profil gardé en mémoire,
+  // le serveur le confirme (ou le refuse) juste après
+  const mem = cachedMe(user.uid);
+  if (mem && mem.actif && !started) { st.me = mem; started = true; enterApp(); }
   // Le profil (nom, rôle, actif) est créé par un superviseur : sans lui, aucun accès
   meUnsub = onSnapshot(R('vendeurs', user.uid), { includeMetadataChanges: true }, s => {
     if (!s.exists()) {
@@ -873,7 +885,7 @@ onAuthStateChanged(auth, user => {
     }
     const me = s.data();
     if (!me.actif) { signOut(auth); showLogin('Ce code a été désactivé par un superviseur.'); return; }
-    st.me = me;
+    st.me = me; saveMe(user.uid, me);
     if (!started) { started = true; enterApp(); } else applyMe();
   }, e => { if (denied(e)) { signOut(auth); showLogin('Ce compte n\'est pas reconnu.'); } });
 });
