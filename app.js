@@ -52,7 +52,7 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 const st = {
   cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000, nbBillets: 1000, nbVip: 0 },
   codes: null, online: false, me: null, uid: null,
-  mine: new Map(), myHon: new Map(), myRem: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
+  mine: new Map(), myHon: new Map(), myRem: new Map(), myDot: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
   live: new Set(), unsubs: []
 };
 const R = (...parts) => doc(db, 'events', EV, ...parts);
@@ -229,7 +229,7 @@ async function conflict(coll, id, rec) {
 }
 
 /* ---------- fiche d'argent d'une personne (un seul total, détail clair) ---------- */
-function newPerson(uid, name, role) { return { uid, name, role, prevente: { n: 0, m: 0 }, surplace: { n: 0, m: 0 }, vip: { n: 0, m: 0 }, hon: { n: 0, m: 0 }, remis: 0, last: null, packs: [] }; }
+function newPerson(uid, name, role) { return { uid, name, role, prevente: { n: 0, m: 0 }, surplace: { n: 0, m: 0 }, vip: { n: 0, m: 0 }, hon: { n: 0, m: 0 }, remis: 0, last: null, confies: 0 }; }
 function addSale(p, v) { const c = p[v.type] || p.prevente; c.n++; c.m += +v.prix || 0; }
 function addEnv(p, h) { p.hon.n++; p.hon.m += +h.amount || 0; }
 function addRemise(p, r) { p.remis += +r.amount || 0; if (!p.last || r.at > p.last.at) p.last = r; }
@@ -240,12 +240,13 @@ function personCard(p, opts = {}) {
   const lines = line('Préventes', p.prevente, st.cfg.prixPrevente) + line('Sur place', p.surplace, st.cfg.prixSurPlace) + line('VIP', p.vip, st.cfg.prixVip)
     + (p.hon.n ? `<div class="ln"><span>Enveloppes d'honneur : ${p.hon.n}</span><span>${kmf(p.hon.m)}</span></div>` : '');
   return `<div class="pcard"><div class="ph"><span><b>${esc(p.name)}</b>${p.role && p.role !== 'vendeur' ? ` <span class="tag ${p.role === 'vip' ? 'vip' : 'h'}">${ROLES[p.role] || ''}</span>` : ''}</span>
-      ${opts.remiseBtn && p.uid ? `<button type="button" class="btn ghost" style="min-height:40px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button>` : ''}</div>
+      ${opts.remiseBtn && p.uid ? `<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn ghost" style="min-height:40px;padding:0 12px" data-dot="${esc(p.uid)}" data-name="${esc(p.name)}">+ Billets</button><button type="button" class="btn ghost" style="min-height:40px;padding:0 12px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button></span>` : ''}</div>
     ${lines || '<div class="ln"><span>Rien encaissé pour l\'instant</span><span></span></div>'}
     <div class="ln tot"><span style="color:inherit">Total encaissé</span><span>${kmf(tot)}</span></div>
     <div class="ln"><span>Déjà remis${p.last ? ' (dernière remise le ' + dhm(p.last.at) + ' à ' + esc(p.last.by) + ')' : ''}</span><span>${kmf(p.remis)}</span></div>
     <div class="ln"><span class="reste ${reste > 0 ? 'due' : 'ok'}" style="color:inherit">${reste > 0 ? 'Reste à remettre' : tot ? 'Tout est remis' : 'Rien à remettre'}</span><span class="reste ${reste > 0 ? 'due' : 'ok'}">${reste > 0 ? kmf(reste) : ''}</span></div>
-    ${p.packs.length ? `<div class="pk">Paquet${p.packs.length > 1 ? 's' : ''} confié${p.packs.length > 1 ? 's' : ''} : ${p.packs.join(', ')}</div>` : ''}</div>`;
+    ${p.confies ? (() => { const vendus = p.prevente.n + p.surplace.n + p.vip.n, rest = p.confies - vendus;
+        return `<div class="pk">Billets confiés : <b>${p.confies}</b> · vendus : <b>${vendus}</b> · ${rest >= 0 ? 'encore en main : <b>' + rest + '</b>' : '<b style="color:var(--bad)">' + (-rest) + ' vendus en plus de ceux confiés</b>'}</div>`; })() : ''}</div>`;
 }
 
 /* ---------- billet scanné avec l'appareil photo du téléphone ---------- */
@@ -342,7 +343,7 @@ function drawMine() {
   const list = [...st.mine.values()].sort((a, b) => b.at - a.at);
   const me = newPerson(st.uid, myName(), st.me?.role);
   list.forEach(v => addSale(me, v)); st.myHon.forEach(h => addEnv(me, h)); st.myRem.forEach(r => addRemise(me, r));
-  for (const [id, d] of st.packs) if (d.holderUid && d.holderUid === st.uid) me.packs.push(id.slice(1));
+  st.myDot.forEach(d => { me.confies += +d.count || 0; });
   $('myCard').innerHTML = personCard(me);
   $('myN').textContent = list.length ? '· ' + list.length : '';
   const rem = [...st.myRem.values()].sort((a, b) => b.at - a.at);
@@ -603,11 +604,11 @@ async function loadBilan() {
   $('bilanAt').textContent = 'Chargement…';
   try {
     const get = name => (isOnline() ? timeout(getDocsFromServer(C(name)), 10000) : getDocs(C(name))).catch(() => getDocs(C(name)));
-    const [v, h, r, p, nIn] = await Promise.all([get('ventes'), get('honneur'), get('recettes'), get('packs'),
+    const [v, h, r, p, nIn] = await Promise.all([get('ventes'), get('honneur'), get('recettes'), get('dotations'),
       isOnline() ? timeout(getCountFromServer(C('scans')), 8000).then(c => c.data().count).catch(() => null) : Promise.resolve(null)]);
     const ventes = v.docs.map(d => d.data());
     st.rec = new Map(r.docs.map(d => [d.id, d.data()]));
-    st.packs = new Map(p.docs.map(d => [d.id, d.data()]));
+    const dots = p.docs.map(d => d.data());
     for (const d of h.docs) st.hon.set(d.id, d.data());
     const by = t => ventes.filter(x => x.type === t);
     const sum = a => a.reduce((s, x) => s + (+x.prix || +x.amount || 0), 0);
@@ -633,41 +634,34 @@ async function loadBilan() {
     for (const x of ventes) addSale(person(x.uid, x.by), x);
     for (const x of hon) addEnv(person(x.uid, x.by), x);
     for (const x of remSnap.docs.map(d => d.data())) addRemise(person(x.uid, x.name), x);
-    for (const [id, d] of st.packs) if (d.holderUid) person(d.holderUid, d.holder).packs.push(id.slice(1));
+    for (const d of dots) person(d.uid, d.name).confies += +d.count || 0;
+    const confies = dots.reduce((a, d) => a + (+d.count || 0), 0), total = numTotal() + vipTotal();
+    $('bStock').innerHTML = `<div class="kpi"><small>Billets imprimés</small><b>${total}</b></div><div class="kpi"><small>Confiés aux vendeurs</small><b>${confies}</b></div>
+      <div class="kpi"><small>Vendus</small><b>${ventes.length}</b></div><div class="kpi"><small>Pas encore distribués</small><b>${Math.max(0, total - confies)}</b></div>`;
     const sup = isSup();
     $('bSellers').innerHTML = people.size ? [...people.values()]
       .sort((a, b) => (totalOf(b) - b.remis) - (totalOf(a) - a.remis) || totalOf(b) - totalOf(a) || a.name.localeCompare(b.name))
       .map(p => personCard(p, { remiseBtn: sup })).join('') : '<p class="muted">Aucun membre pour l\'instant.</p>';
     lastSold = new Map();
     for (const x of ventes) { if (!x.pack) continue; lastSold.set(x.pack, (lastSold.get(x.pack) || 0) + 1); }
-    drawPacks();
     drawRec();
     $('bilanAt').textContent = 'Mis à jour à ' + hm(Date.now()) + (isOnline() ? '' : ' · hors ligne, chiffres partiels');
   } catch { $('bilanAt').textContent = 'Chargement impossible : vérifiez la connexion.'; }
   bilanBusy = false;
 }
 $('bilanRefresh').addEventListener('click', loadBilan);
-function drawPacks() {
-  const size = +st.cfg.packSize || 50, total = numTotal(), n = Math.ceil(total / size), sup = isSup();
-  let html = '';
-  for (let i = 1; i <= n; i++) {
-    const d = st.packs.get('p' + i) || {}, sold = lastSold.get(i) || 0, inPack = Math.min(total, i * size) - (i - 1) * size;
-    const opts = [...st.team.entries()].filter(([, t]) => t.actif && t.role !== 'vip').sort((a, b) => a[1].name.localeCompare(b[1].name))
-      .map(([uid, t]) => `<option value="${esc(uid)}"${d.holderUid === uid ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
-    const holder = sup ? `<select data-f="holder" aria-label="Responsable du paquet ${i}"><option value="">Personne</option>${opts}</select>` : esc(d.holder || '–');
-    html += `<tr data-p="${i}"><td><b>${i}</b><br><small class="muted">${pad((i - 1) * size + 1)}-${pad(Math.min(total, i * size))}</small></td><td>${holder}</td><td>${sold}</td><td>${inPack - sold}</td></tr>`;
-  }
-  $('bPacks').innerHTML = html;
-}
-$('bPacks').addEventListener('change', e => {
-  const el = e.target, row = el.closest('tr[data-p]'); if (!row || el.dataset.f !== 'holder') return;
-  const id = 'p' + row.dataset.p;
-  const t = st.team.get(el.value);
-  const cur = { ...(st.packs.get(id) || {}), holder: t ? t.name : '', holderUid: el.value || null, at: Date.now(), by: myName(), uid: st.uid };
-  setDoc(R('packs', id), cur).then(() => { st.packs.set(id, cur); toast('Paquet ' + row.dataset.p + (t ? ' confié à ' + t.name : ' sans responsable') + '.'); loadBilan(); })
-    .catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'));
-});
 $('bSellers').addEventListener('click', async e => {
+  const d = e.target.closest('button[data-dot]');
+  if (d) {
+    const raw = prompt('Nombre de billets confiés à ' + d.dataset.name + ' ?\n(S\'il en rend, mettez un nombre négatif, par exemple -10.)', '50');
+    const count = Math.round(+String(raw || '').replace(/\s/g, ''));
+    if (!count) return;
+    try {
+      await timeout(setDoc(R('dotations', 'd' + Date.now()), { uid: d.dataset.dot, name: d.dataset.name, count, at: Date.now(), by: myName(), byUid: st.uid }), 8000);
+      toast((count > 0 ? count + ' billets confiés à ' : -count + ' billets rendus par ') + d.dataset.name + '.'); loadBilan();
+    } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'); }
+    return;
+  }
   const b = e.target.closest('button[data-remise]'); if (!b) return;
   const raw = prompt('Argent remis par ' + b.dataset.name + ' (KMF) :', b.dataset.reste > 0 ? b.dataset.reste : '');
   const amount = Math.round(+String(raw || '').replace(/\s/g, ''));
@@ -801,13 +795,13 @@ $('resetBtn').addEventListener('click', async () => {
   if (Date.now() - resetArm > 4000) { resetArm = Date.now(); $('resetBtn').textContent = 'Appuyez encore pour confirmer'; setTimeout(() => $('resetBtn').textContent = RESET_TXT, 4000); return; }
   $('resetBtn').textContent = 'Effacement…';
   try {
-    for (const name of ['scans', 'ventes', 'doublons', 'annulations', 'remises']) {
+    for (const name of ['scans', 'ventes', 'doublons', 'annulations', 'remises', 'dotations']) {
       const snap = await getDocsFromServer(C(name));
       let batch = writeBatch(db), n = 0;
       for (const d of snap.docs) { batch.delete(d.ref); if (++n % 400 === 0) { await batch.commit(); batch = writeBatch(db); } }
       await batch.commit();
     }
-    st.scans.clear(); st.ventes.clear(); st.mine.clear(); st.myRem.clear(); drawMine(); drawEntree(); toast('Entrées, ventes et remises de test effacées.');
+    st.scans.clear(); st.ventes.clear(); st.mine.clear(); st.myRem.clear(); st.myDot.clear(); drawMine(); drawEntree(); toast('Entrées, ventes et remises de test effacées.');
   } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Effacement impossible : vérifiez la connexion.'); }
   $('resetBtn').textContent = RESET_TXT;
 });
@@ -838,7 +832,7 @@ function applyMe() {
   $('who').textContent = myName();
   $('meName').textContent = myName();
   $('meRole').textContent = ROLES[st.me?.role] || '';
-  drawHon(); drawPacks(); drawRec(); drawTypes(); drawMine();
+  drawHon(); drawRec(); drawTypes(); drawMine();
 }
 function enterApp() {
   hideSplash(); $('login').classList.add('hidden'); $('app').classList.remove('hidden');
@@ -852,6 +846,7 @@ function enterApp() {
   keep(onSnapshot(query(C('ventes'), where('uid', '==', st.uid)), s => { st.mine = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
   keep(onSnapshot(query(C('honneur'), where('uid', '==', st.uid)), s => { st.myHon = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
   keep(onSnapshot(query(C('remises'), where('uid', '==', st.uid)), s => { st.myRem = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
+  keep(onSnapshot(query(C('dotations'), where('uid', '==', st.uid)), s => { st.myDot = new Map(s.docs.map(d => [d.id, d.data()])); drawMine(); }, () => {}));
   show();
 }
 // Au démarrage, un écran d'attente aux couleurs de la Fondation s'affiche le temps que le téléphone

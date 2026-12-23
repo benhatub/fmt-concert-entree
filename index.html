@@ -252,11 +252,11 @@ body:not(.adm-on) .adm{display:none!important}
     <div class="kpi"><small>Entrées</small><b id="bIn">0</b></div>
   </div>
   <h2>Argent par personne</h2>
-  <p class="muted">Pour chaque membre : tout ce qu'il a encaissé (préventes, sur place, VIP et enveloppes d'honneur) réuni en un seul total, ce qu'il a déjà remis à un superviseur, et ce qui lui reste à remettre. Seuls les superviseurs enregistrent une remise.</p>
+  <p class="muted">Pour chaque membre : les billets qu'on lui a confiés et combien il en a vendu, tout ce qu'il a encaissé (préventes, sur place, VIP et enveloppes d'honneur) réuni en un seul total, ce qu'il a déjà remis et ce qui lui reste à remettre. Seuls les superviseurs enregistrent les billets confiés et les remises.</p>
   <div id="bSellers"></div>
-  <h2>Paquets de 50 (billets papier)</h2>
-  <p class="muted">Qui a quel paquet et combien de billets il reste dedans. Le responsable est choisi par un superviseur dans la liste de l'équipe, et ses paquets s'affichent aussi sur sa fiche, juste au-dessus.</p>
-  <div class="scroll"><table><thead><tr><th>Paquet</th><th>Responsable</th><th>Vendus</th><th>Restants</th></tr></thead><tbody id="bPacks"></tbody></table></div>
+  <h2>Billets papier</h2>
+  <p class="muted">Combien de billets ont été confiés aux vendeurs, peu importe leurs numéros. Un superviseur l'enregistre avec le bouton « + Billets » sur la fiche de chacun.</p>
+  <div class="kpis" id="bStock"></div>
   <h2>Autres recettes</h2>
   <p class="muted">Tout l'argent qui ne vient pas d'un billet : quêtes, Mvola, dons…</p>
   <form id="fr" class="card grid adm">
@@ -319,7 +319,7 @@ body:not(.adm-on) .adm{display:none!important}
     </form>
     <h2>Après les essais</h2>
     <div class="card">
-      <p style="margin-top:0">Efface les entrées, les ventes et les remises faites pendant les tests. Les invités d'honneur (à supprimer un par un), les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
+      <p style="margin-top:0">Efface les entrées, les ventes, les remises et les billets confiés enregistrés pendant les tests. Les invités d'honneur (à supprimer un par un), les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
       <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
     </div>
   </div>
@@ -339,6 +339,6 @@ body:not(.adm-on) .adm{display:none!important}
 
 <script src="vendor/zxing.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>
