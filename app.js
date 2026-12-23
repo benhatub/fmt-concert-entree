@@ -229,7 +229,7 @@ async function conflict(coll, id, rec) {
 }
 
 /* ---------- fiche d'argent d'une personne (un seul total, détail clair) ---------- */
-function newPerson(uid, name, role) { return { uid, name, role, prevente: { n: 0, m: 0 }, surplace: { n: 0, m: 0 }, vip: { n: 0, m: 0 }, hon: { n: 0, m: 0 }, remis: 0, last: null, confies: 0 }; }
+function newPerson(uid, name, role) { return { uid, name, role, prevente: { n: 0, m: 0 }, surplace: { n: 0, m: 0 }, vip: { n: 0, m: 0 }, hon: { n: 0, m: 0 }, remis: 0, last: null, confies: 0, hist: [] }; }
 function addSale(p, v) { const c = p[v.type] || p.prevente; c.n++; c.m += +v.prix || 0; }
 function addEnv(p, h) { p.hon.n++; p.hon.m += +h.amount || 0; }
 function addRemise(p, r) { p.remis += +r.amount || 0; if (!p.last || r.at > p.last.at) p.last = r; }
@@ -240,13 +240,16 @@ function personCard(p, opts = {}) {
   const lines = line('Préventes', p.prevente, st.cfg.prixPrevente) + line('Sur place', p.surplace, st.cfg.prixSurPlace) + line('VIP', p.vip, st.cfg.prixVip)
     + (p.hon.n ? `<div class="ln"><span>Enveloppes d'honneur : ${p.hon.n}</span><span>${kmf(p.hon.m)}</span></div>` : '');
   return `<div class="pcard"><div class="ph"><span><b>${esc(p.name)}</b>${p.role && p.role !== 'vendeur' ? ` <span class="tag ${p.role === 'vip' ? 'vip' : 'h'}">${ROLES[p.role] || ''}</span>` : ''}</span>
-      ${opts.remiseBtn && p.uid ? `<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn ghost" style="min-height:40px;padding:0 12px" data-dot="${esc(p.uid)}" data-name="${esc(p.name)}">+ Billets</button><button type="button" class="btn ghost" style="min-height:40px;padding:0 12px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button></span>` : ''}</div>
+      ${opts.remiseBtn && p.uid ? `<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn ghost" style="min-height:40px;padding:0 12px" data-remise="${esc(p.uid)}" data-name="${esc(p.name)}" data-reste="${reste}">+ Remise</button></span>` : ''}</div>
     ${lines || '<div class="ln"><span>Rien encaissé pour l\'instant</span><span></span></div>'}
     <div class="ln tot"><span style="color:inherit">Total encaissé</span><span>${kmf(tot)}</span></div>
     <div class="ln"><span>Déjà remis${p.last ? ' (dernière remise le ' + dhm(p.last.at) + ' à ' + esc(p.last.by) + ')' : ''}</span><span>${kmf(p.remis)}</span></div>
     <div class="ln"><span class="reste ${reste > 0 ? 'due' : 'ok'}" style="color:inherit">${reste > 0 ? 'Reste à remettre' : tot ? 'Tout est remis' : 'Rien à remettre'}</span><span class="reste ${reste > 0 ? 'due' : 'ok'}">${reste > 0 ? kmf(reste) : ''}</span></div>
     ${p.confies ? (() => { const vendus = p.prevente.n + p.surplace.n + p.vip.n, rest = p.confies - vendus;
-        return `<div class="pk">Billets confiés : <b>${p.confies}</b> · vendus : <b>${vendus}</b> · ${rest >= 0 ? 'encore en main : <b>' + rest + '</b>' : '<b style="color:var(--bad)">' + (-rest) + ' vendus en plus de ceux confiés</b>'}</div>`; })() : ''}</div>`;
+        return `<div class="pk">Billets confiés : <b>${p.confies}</b> · vendus : <b>${vendus}</b> · ${rest >= 0 ? 'encore en main : <b>' + rest + '</b>' : '<b style="color:var(--bad)">' + (-rest) + ' vendus en plus de ceux confiés</b>'}</div>`; })() : ''}
+    ${opts.remiseBtn && p.hist.length ? `<details class="pk" style="margin-top:8px"><summary>Historique (billets confiés et remises)</summary>
+      ${p.hist.sort((a, b) => b.at - a.at).map(x => `<div class="ln"><span>${dhm(x.at)} · ${x.kind === 'dot' ? (x.count > 0 ? x.count + ' billets confiés' : -x.count + ' billets rendus') : 'remise de ' + kmf(x.amount)} · par ${esc(x.by)}</span>
+        <button type="button" class="btn danger" style="min-height:34px;padding:0 10px;font-size:13px" data-delh="${x.kind}:${esc(x.id)}">Supprimer</button></div>`).join('')}</details>` : ''}</div>`;
 }
 
 /* ---------- billet scanné avec l'appareil photo du téléphone ---------- */
@@ -608,7 +611,7 @@ async function loadBilan() {
       isOnline() ? timeout(getCountFromServer(C('scans')), 8000).then(c => c.data().count).catch(() => null) : Promise.resolve(null)]);
     const ventes = v.docs.map(d => d.data());
     st.rec = new Map(r.docs.map(d => [d.id, d.data()]));
-    const dots = p.docs.map(d => d.data());
+    const dots = p.docs.map(d => ({ id: d.id, ...d.data() }));
     for (const d of h.docs) st.hon.set(d.id, d.data());
     const by = t => ventes.filter(x => x.type === t);
     const sum = a => a.reduce((s, x) => s + (+x.prix || +x.amount || 0), 0);
@@ -632,11 +635,15 @@ async function loadBilan() {
     // Tous les membres actifs de l'équipe (vendeurs et vendeur VIP) figurent dans la liste, même sans vente
     // Les superviseurs qui vendent aussi ont leur fiche : visible de tous dès qu'ils ont une activité,
     // et toujours visible pour les superviseurs, pour pouvoir leur confier des billets
-    for (const [uid, t] of st.team) if (t.actif && (t.role !== 'sup' || isSup())) person(uid, t.name);
+    // Un superviseur n'a une fiche que s'il a une activité (billets confiés, ventes, enveloppes, remises)
+    for (const [uid, t] of st.team) if (t.actif && t.role !== 'sup') person(uid, t.name);
     for (const x of ventes) addSale(person(x.uid, x.by), x);
     for (const x of hon) addEnv(person(x.uid, x.by), x);
-    for (const x of remSnap.docs.map(d => d.data())) addRemise(person(x.uid, x.name), x);
-    for (const d of dots) person(d.uid, d.name).confies += +d.count || 0;
+    for (const x of remSnap.docs.map(d => ({ id: d.id, ...d.data() }))) { const pp = person(x.uid, x.name); addRemise(pp, x); pp.hist.push({ kind: 'rem', ...x }); }
+    for (const d of dots) { const pp = person(d.uid, d.name); pp.confies += +d.count || 0; pp.hist.push({ kind: 'dot', ...d }); }
+    // une fiche de superviseur sans rien dedans (par exemple après suppression d'une erreur) disparaît
+    for (const [k, pp] of people) { const t = st.team.get(pp.uid); if (t?.role === 'sup' && !totalOf(pp) && !pp.remis && !pp.confies && !pp.hist.length && !(pp.prevente.n + pp.surplace.n + pp.vip.n + pp.hon.n)) people.delete(k); }
+    drawDotWho();
     const confies = dots.reduce((a, d) => a + (+d.count || 0), 0), total = numTotal() + vipTotal();
     $('bStock').innerHTML = `<div class="kpi"><small>Billets imprimés</small><b>${total}</b></div><div class="kpi"><small>Confiés aux vendeurs</small><b>${confies}</b></div>
       <div class="kpi"><small>Vendus</small><b>${ventes.length}</b></div><div class="kpi"><small>Pas encore distribués</small><b>${Math.max(0, total - confies)}</b></div>`;
@@ -652,16 +659,29 @@ async function loadBilan() {
   bilanBusy = false;
 }
 $('bilanRefresh').addEventListener('click', loadBilan);
+function drawDotWho() {
+  const cur = $('dotWho').value;
+  $('dotWho').innerHTML = '<option value="">Choisir…</option>' + [...st.team.entries()].filter(([, t]) => t.actif)
+    .sort((a, b) => a[1].name.localeCompare(b[1].name))
+    .map(([uid, t]) => `<option value="${esc(uid)}"${uid === cur ? ' selected' : ''}>${esc(t.name)}${t.role !== 'vendeur' ? ' (' + (ROLES[t.role] || '') + ')' : ''}</option>`).join('');
+}
+$('fDot').addEventListener('submit', async e => {
+  e.preventDefault();
+  const uid = $('dotWho').value, t = st.team.get(uid), count = Math.round(+$('dotN').value || 0);
+  if (!uid || !t) { toast('Choisissez la personne.'); return; }
+  if (!count) { $('dotN').focus(); return; }
+  try {
+    await timeout(setDoc(R('dotations', 'd' + Date.now()), { uid, name: t.name, count, at: Date.now(), by: myName(), byUid: st.uid }), 8000);
+    toast((count > 0 ? count + ' billets confiés à ' : -count + ' billets rendus par ') + t.name + '.'); $('dotWho').value = ''; loadBilan();
+  } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'); }
+});
 $('bSellers').addEventListener('click', async e => {
-  const d = e.target.closest('button[data-dot]');
-  if (d) {
-    const raw = prompt('Nombre de billets confiés à ' + d.dataset.name + ' ?\n(S\'il en rend, mettez un nombre négatif, par exemple -10.)', '50');
-    const count = Math.round(+String(raw || '').replace(/\s/g, ''));
-    if (!count) return;
-    try {
-      await timeout(setDoc(R('dotations', 'd' + Date.now()), { uid: d.dataset.dot, name: d.dataset.name, count, at: Date.now(), by: myName(), byUid: st.uid }), 8000);
-      toast((count > 0 ? count + ' billets confiés à ' : -count + ' billets rendus par ') + d.dataset.name + '.'); loadBilan();
-    } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'); }
+  const del = e.target.closest('button[data-delh]');
+  if (del) {
+    if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Confirmer'; return; }
+    const [kind, id] = del.dataset.delh.split(':');
+    try { await timeout(deleteDoc(R(kind === 'dot' ? 'dotations' : 'remises', id)), 8000); toast('Enregistrement supprimé.'); loadBilan(); }
+    catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Suppression impossible : vérifiez la connexion.'); }
     return;
   }
   const b = e.target.closest('button[data-remise]'); if (!b) return;

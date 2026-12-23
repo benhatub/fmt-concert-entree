@@ -251,6 +251,12 @@ body:not(.adm-on) .adm{display:none!important}
     <div class="kpi"><small>Autres recettes</small><b id="bOth">0</b></div>
     <div class="kpi"><small>Entrées</small><b id="bIn">0</b></div>
   </div>
+  <form id="fDot" class="card grid adm" autocomplete="off" style="margin-top:14px">
+    <div style="grid-column:1/-1"><b>Confier des billets</b> <span class="muted" style="font-size:14px">(pour un rendu de billets invendus, mettez un nombre négatif, par exemple -10)</span></div>
+    <div><label class="f" for="dotWho">À qui</label><select id="dotWho" required></select></div>
+    <div><label class="f" for="dotN">Nombre de billets</label><input id="dotN" type="number" inputmode="numeric" value="50" required></div>
+    <div style="align-self:end"><button class="btn wide" type="submit">Enregistrer</button></div>
+  </form>
   <h2>Argent par personne</h2>
   <p class="muted">Pour chaque membre : les billets qu'on lui a confiés et combien il en a vendu, tout ce qu'il a encaissé (préventes, sur place, VIP et enveloppes d'honneur) réuni en un seul total, ce qu'il a déjà remis et ce qui lui reste à remettre. Seuls les superviseurs enregistrent les billets confiés et les remises.</p>
   <div id="bSellers"></div>
@@ -339,6 +345,6 @@ body:not(.adm-on) .adm{display:none!important}
 
 <script src="vendor/zxing.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 </body>
 </html>
