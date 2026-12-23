@@ -630,7 +630,9 @@ async function loadBilan() {
       return people.get(k);
     };
     // Tous les membres actifs de l'équipe (vendeurs et vendeur VIP) figurent dans la liste, même sans vente
-    for (const [uid, t] of st.team) if (t.actif && t.role !== 'sup') person(uid, t.name);
+    // Les superviseurs qui vendent aussi ont leur fiche : visible de tous dès qu'ils ont une activité,
+    // et toujours visible pour les superviseurs, pour pouvoir leur confier des billets
+    for (const [uid, t] of st.team) if (t.actif && (t.role !== 'sup' || isSup())) person(uid, t.name);
     for (const x of ventes) addSale(person(x.uid, x.by), x);
     for (const x of hon) addEnv(person(x.uid, x.by), x);
     for (const x of remSnap.docs.map(d => d.data())) addRemise(person(x.uid, x.name), x);
