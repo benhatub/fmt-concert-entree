@@ -247,9 +247,12 @@ function personCard(p, opts = {}) {
     <div class="ln"><span class="reste ${reste > 0 ? 'due' : 'ok'}" style="color:inherit">${reste > 0 ? 'Reste à remettre' : tot ? 'Tout est remis' : 'Rien à remettre'}</span><span class="reste ${reste > 0 ? 'due' : 'ok'}">${reste > 0 ? kmf(reste) : ''}</span></div>
     ${p.confies ? (() => { const vendus = p.prevente.n + p.surplace.n + p.vip.n, rest = p.confies - vendus;
         return `<div class="pk">Billets confiés : <b>${p.confies}</b> · vendus : <b>${vendus}</b> · ${rest >= 0 ? 'encore en main : <b>' + rest + '</b>' : '<b style="color:var(--bad)">' + (-rest) + ' vendus en plus de ceux confiés</b>'}</div>`; })() : ''}
-    ${opts.remiseBtn && p.hist.length ? `<details class="pk" style="margin-top:8px"><summary>Historique (billets confiés et remises)</summary>
-      ${p.hist.sort((a, b) => b.at - a.at).map(x => `<div class="ln"><span>${dhm(x.at)} · ${x.kind === 'dot' ? (x.count > 0 ? x.count + ' billets confiés' : -x.count + ' billets rendus') : 'remise de ' + kmf(x.amount)} · par ${esc(x.by)}</span>
-        <button type="button" class="btn danger" style="min-height:34px;padding:0 10px;font-size:13px" data-delh="${x.kind}:${esc(x.id)}">Supprimer</button></div>`).join('')}</details>` : ''}</div>`;
+    ${opts.remiseBtn && p.hist.length ? `<details class="pk" style="margin-top:8px"><summary>Historique (ventes, billets confiés, remises)</summary>
+      ${p.hist.sort((a, b) => b.at - a.at).map(x => x.kind === 'sale'
+        ? `<div class="ln"><span>${dhm(x.at)} · vente <b>N° ${esc(x.code)}</b> · ${TYPES[x.type]?.label || ''} · ${kmf(x.prix)}</span>
+            <button type="button" class="btn danger" style="min-height:34px;padding:0 10px;font-size:13px" data-cancel="${esc(x.code)}">Annuler</button></div>`
+        : `<div class="ln"><span>${dhm(x.at)} · ${x.kind === 'dot' ? (x.count > 0 ? x.count + ' billets confiés' : -x.count + ' billets rendus') : 'remise de ' + kmf(x.amount)} · par ${esc(x.by)}</span>
+            <button type="button" class="btn danger" style="min-height:34px;padding:0 10px;font-size:13px" data-delh="${x.kind}:${esc(x.id)}">Supprimer</button></div>`).join('')}</details>` : ''}</div>`;
 }
 
 /* ---------- billet scanné avec l'appareil photo du téléphone ---------- */
@@ -637,7 +640,7 @@ async function loadBilan() {
     // et toujours visible pour les superviseurs, pour pouvoir leur confier des billets
     // Un superviseur n'a une fiche que s'il a une activité (billets confiés, ventes, enveloppes, remises)
     for (const [uid, t] of st.team) if (t.actif && t.role !== 'sup') person(uid, t.name);
-    for (const x of ventes) addSale(person(x.uid, x.by), x);
+    for (const x of ventes) { const pp = person(x.uid, x.by); addSale(pp, x); pp.hist.push({ kind: 'sale', ...x }); }
     for (const x of hon) addEnv(person(x.uid, x.by), x);
     for (const x of remSnap.docs.map(d => ({ id: d.id, ...d.data() }))) { const pp = person(x.uid, x.name); addRemise(pp, x); pp.hist.push({ kind: 'rem', ...x }); }
     for (const d of dots) { const pp = person(d.uid, d.name); pp.confies += +d.count || 0; pp.hist.push({ kind: 'dot', ...d }); }
@@ -676,6 +679,21 @@ $('fDot').addEventListener('submit', async e => {
   } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Non enregistré : vérifiez la connexion.'); }
 });
 $('bSellers').addEventListener('click', async e => {
+  const can = e.target.closest('button[data-cancel]');
+  if (can) {
+    if (can.dataset.sure !== '1') { can.dataset.sure = '1'; can.textContent = 'Confirmer'; return; }
+    const code = can.dataset.cancel;
+    try {
+      const snap = await timeout(getDocFromServer(R('ventes', code)), 6000);
+      if (!snap.exists()) { toast('Cette vente a déjà été annulée.'); loadBilan(); return; }
+      const b = writeBatch(db);
+      b.set(R('annulations', code + '-' + Date.now()), { ...snap.data(), annuleLe: Date.now(), annulePar: myName(), uidAnnule: st.uid });
+      b.delete(R('ventes', code));
+      await timeout(b.commit(), 8000);
+      toast('Vente du N° ' + code + ' annulée. Elle reste dans l\'historique des annulations.'); loadBilan();
+    } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Annulation impossible : vérifiez la connexion.'); }
+    return;
+  }
   const del = e.target.closest('button[data-delh]');
   if (del) {
     if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Confirmer'; return; }
