@@ -933,6 +933,32 @@ $('fCancel').addEventListener('submit', async e => {
   } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Annulation impossible : vérifiez la connexion.'); }
 });
 
+$('fCancelIn').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = normalize($('cancelInCode').value); if (!n) return;
+  let ids = [n.code];
+  if (n.kind === 'h') {                                  // invitation : toutes ses places
+    let h = st.hon.get(n.code);
+    try { if (!h) { const s = await timeout(getDoc(R('honneur', n.code)), 5000); if (s.exists()) h = s.data(); } } catch {}
+    ids = Array.from({ length: +(h?.places) || 1 }, (_, i) => n.code + '-' + (i + 1));
+  }
+  try {
+    const found = (await timeout(Promise.all(ids.map(id => getDocFromServer(R('scans', id)))), 6000)).filter(s => s.exists());
+    if (!found.length) { toast(n.code + ' n\'a pas d\'entrée enregistrée.'); return; }
+    if (!confirm('Annuler l\'entrée de ' + n.code + ' (avec ses sorties et retours) ? La vente reste enregistrée.')) return;
+    const b = writeBatch(db);
+    for (const id of ids) {
+      b.delete(R('scans', id)); b.delete(R('presence', id));
+      const mv = await timeout(getDocsFromServer(query(C('mouvements'), where('id', '==', id))), 6000);
+      mv.docs.forEach(d => b.delete(d.ref));
+    }
+    await timeout(b.commit(), 8000);
+    ids.forEach(id => { st.scans.delete(id); st.presence.delete(id); for (const [k, m] of st.mouv) if (m.id === id) st.mouv.delete(k); });
+    drawEntree(); $('cancelInCode').value = '';
+    toast('Entrée de ' + n.code + ' annulée. Le billet peut de nouveau entrer.');
+  } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Annulation impossible : vérifiez la connexion.'); }
+});
+
 let resetArm = 0;
 const RESET_TXT = 'Effacer les entrées et les ventes de test';
 $('resetBtn').addEventListener('click', async () => {

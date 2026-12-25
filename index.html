@@ -329,6 +329,12 @@ body:not(.adm-on) .adm{display:none!important}
       <input id="cancelCode" maxlength="5" placeholder="N° ou V012" aria-label="Numéro du billet à annuler" style="font-size:20px">
       <button class="btn danger" type="submit">Annuler</button>
     </form>
+    <h2>Annuler une entrée</h2>
+    <p class="muted" style="margin-top:0">Pour un billet scanné à l'entrée par erreur ou pour un test : efface son entrée, ses sorties et ses retours. La vente du billet n'est pas touchée.</p>
+    <form class="card manual" id="fCancelIn" autocomplete="off" style="margin-top:0">
+      <input id="cancelInCode" maxlength="8" placeholder="N°, V012 ou code H" aria-label="Billet dont il faut annuler l'entrée" style="font-size:20px">
+      <button class="btn danger" type="submit">Annuler</button>
+    </form>
     <h2>Après les essais</h2>
     <div class="card">
       <p style="margin-top:0">Efface les entrées, les sorties et retours, les ventes, les remises et les billets confiés enregistrés pendant les tests. Les invités d'honneur (à supprimer un par un), les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
@@ -351,6 +357,6 @@ body:not(.adm-on) .adm{display:none!important}
 
 <script src="vendor/zxing.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>
