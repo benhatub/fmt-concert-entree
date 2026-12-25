@@ -76,6 +76,8 @@ main section{display:none;padding:18px 0 56px}main section.on{display:block}
 .seg button{background:var(--card);border:2px solid var(--line);min-height:64px;line-height:1.2}
 .seg button small{display:block;font-weight:500;font-size:13px;color:var(--quiet)}
 .seg button.on{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--card))}
+.seg button.on.out{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,var(--card))}
+body.door-out .scanBtn[data-scan="entree"]{background:var(--warn)}
 .seg button.on.vip{border-color:var(--vip);background:color-mix(in srgb,var(--vip) 14%,var(--card))}
 .res{margin-top:14px;border-radius:18px;padding:16px;text-align:center;background:var(--card);border:1.5px solid var(--line)}
 .res b{display:block;font-size:25px;line-height:1.15}
@@ -229,10 +231,14 @@ body:not(.adm-on) .adm{display:none!important}
     <div class="bar"><div id="barIn"></div></div>
     <p class="muted" style="margin:8px 0 0" id="inDetail"></p>
   </div>
-  <button class="scanBtn mt" data-scan="entree"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Scanner à l'entrée</button>
+  <div class="seg mt" id="doorMode">
+    <button type="button" data-m="in" class="on">Entrer<small>1re entrée et retours</small></button>
+    <button type="button" data-m="out" class="out">Sortir<small>la personne sort</small></button>
+  </div>
+  <button class="scanBtn mt" data-scan="entree" id="doorScan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg><span id="doorScanTxt">Scanner à l'entrée</span></button>
   <form class="manual" id="fIn" autocomplete="off">
     <input id="inCode" maxlength="8" placeholder="N° ou code" aria-label="Numéro du billet ou code d'invitation">
-    <button class="btn" type="submit">Valider</button>
+    <button class="btn" type="submit" id="doorValid">Valider</button>
   </form>
   <div class="res" id="inRes"><b>Prêt</b><span>Scannez un billet ou un QR d'invité d'honneur.</span></div>
   <h2>Derniers passages</h2>
@@ -325,7 +331,7 @@ body:not(.adm-on) .adm{display:none!important}
     </form>
     <h2>Après les essais</h2>
     <div class="card">
-      <p style="margin-top:0">Efface les entrées, les ventes, les remises et les billets confiés enregistrés pendant les tests. Les invités d'honneur (à supprimer un par un), les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
+      <p style="margin-top:0">Efface les entrées, les sorties et retours, les ventes, les remises et les billets confiés enregistrés pendant les tests. Les invités d'honneur (à supprimer un par un), les paquets, les autres recettes, l'équipe et les réglages ne sont pas touchés.</p>
       <button class="btn danger wide" id="resetBtn">Effacer les entrées et les ventes de test</button>
     </div>
   </div>
@@ -345,6 +351,6 @@ body:not(.adm-on) .adm{display:none!important}
 
 <script src="vendor/zxing.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>

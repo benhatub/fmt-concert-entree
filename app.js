@@ -52,7 +52,7 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 const st = {
   cfg: { packSize: 50, prixPrevente: 2500, prixSurPlace: 3000, prixVip: 5000, nbBillets: 1000, nbVip: 0 },
   codes: null, online: false, me: null, uid: null,
-  mine: new Map(), myHon: new Map(), myRem: new Map(), myDot: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
+  mine: new Map(), myHon: new Map(), myRem: new Map(), myDot: new Map(), presence: new Map(), mouv: new Map(), scans: new Map(), ventes: new Map(), hon: new Map(), rec: new Map(), packs: new Map(), team: new Map(),
   live: new Set(), unsubs: []
 };
 const R = (...parts) => doc(db, 'events', EV, ...parts);
@@ -137,7 +137,7 @@ function show() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
   if (!st.me) return;
   if (v === 'honneur') listen('honneur');
-  if (v === 'entree') { listen('scans'); listen('ventes'); listen('honneur'); }
+  if (v === 'entree') { listen('scans'); listen('ventes'); listen('honneur'); listen('presence'); listen('mouvements'); }
   if (v === 'bilan') loadBilan();
   if (v === 'reglages' && isSup()) listen('team');
   // QR d'invitation scanné avec l'appareil photo du téléphone : on demande confirmation avant de valider
@@ -265,7 +265,16 @@ async function ticketLink(code) {
     const [a, b] = await timeout(Promise.all([getDoc(R('scans', code)), getDoc(R('ventes', code))]), 6000);
     scan = a.exists() ? a.data() : null; vente = b.exists() ? b.data() : null;
   } catch { scan = st.scans.get(code) || null; vente = st.ventes.get(code) || null; }
-  if (scan) { showRes('inRes', 'bad', 'Déjà entré', 'N° ' + code + ' passé à ' + hm(scan.at) + ' · ' + (scan.by || '')); return; }
+  if (scan) {
+    st.scans.set(code, scan); await refreshPresence(code);
+    if (isInside(code)) {
+      showRes('inRes', 'warn', 'Billet à l\'intérieur', 'N° ' + code + ' est entré à ' + hm(scan.at) + '. La personne sort ?', [
+        { label: 'Noter la sortie', run: () => exitScan(code) },
+        { label: 'Fermer', run: READY }
+      ]);
+    } else returnFlow(code, 'N° ' + code);
+    return;
+  }
   if (vente) {
     showRes('inRes', vente.type === 'vip' ? 'vipc' : 'ok', 'Billet vendu · ' + (TYPES[vente.type]?.label || ''), 'N° ' + code + ' vendu par ' + (vente.by || '?') + '. Pas encore entré.', [
       { label: 'Valider l\'entrée', run: () => enter(code) },
@@ -452,14 +461,98 @@ $('hList').addEventListener('click', e => {
   deleteDoc(R('honneur', code)).then(() => { st.hon.delete(code); drawHon(); toast('Invité supprimé.'); }).catch(e2 => toast(denied(e2) ? 'Réservé aux superviseurs.' : 'Suppression impossible : vérifiez la connexion.'));
 });
 
+/* ---------- ENTRÉE : présence (dedans / sorti) ---------- */
+// Un billet entré est « dedans ». À la sortie on le note « sorti » ; au retour il redevient « dedans ».
+// Un billet déjà dedans ne peut pas faire entrer une deuxième personne.
+let doorMode = 'in';
+const READY = () => showRes('inRes', '', 'Prêt', doorMode === 'in' ? 'Scannez un billet ou un QR d\'invité d\'honneur.' : 'Mode sortie : scannez le billet de la personne qui sort.');
+function setDoor(m) {
+  doorMode = m; document.body.classList.toggle('door-out', m === 'out');
+  document.querySelectorAll('#doorMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('doorScanTxt').textContent = m === 'in' ? 'Scanner à l\'entrée' : 'Scanner une sortie';
+  $('doorValid').textContent = m === 'in' ? 'Valider' : 'Sortie';
+  READY();
+}
+$('doorMode').addEventListener('click', e => { const b = e.target.closest('button[data-m]'); if (b) setDoor(b.dataset.m); });
+const isInside = id => { const p = st.presence.get(id); return p ? p.dedans !== false : st.scans.has(id); };
+async function refreshPresence(id) {
+  if (!isOnline()) return;
+  try { const s = await timeout(getDoc(R('presence', id)), 4000); if (s.exists()) st.presence.set(id, s.data()); } catch {}
+}
+async function movePresence(id, toInside, label) {
+  const at = Date.now(), ref = R('presence', id);
+  const rec = { dedans: toInside, at, by: myName(), uid: st.uid };
+  const mv = { id, kind: toInside ? 'retour' : 'sortie', label, at, by: myName(), uid: st.uid };
+  if (isOnline()) {
+    try {
+      const res = await timeout(runTransaction(db, async tx => {
+        const s = await tx.get(ref);
+        const cur = s.exists() ? s.data().dedans !== false : true;
+        if (cur === toInside) return { conflict: true, d: s.exists() ? s.data() : null };
+        tx.set(ref, { ...rec, n: ((s.exists() && s.data().n) || 0) + 1 });
+        tx.set(R('mouvements', id + '-' + at), mv);
+        return { ok: true };
+      }), 6000);
+      if (res.conflict) { if (res.d) st.presence.set(id, res.d); return res; }
+      st.presence.set(id, rec); st.mouv.set(id + '-' + at, mv); drawEntree(); return { ok: true };
+    } catch (e) { if (denied(e)) return { denied: true }; }
+  }
+  if (isInside(id) === toInside) return { conflict: true, d: st.presence.get(id) };
+  setDoc(ref, rec).catch(() => {}); setDoc(R('mouvements', id + '-' + at), mv).catch(() => {});
+  st.presence.set(id, rec); st.mouv.set(id + '-' + at, mv); drawEntree();
+  return { ok: true, offline: true };
+}
+// Retour d'une personne sortie : on exige le tampon sur la main
+async function returnFlow(id, label) {
+  await refreshPresence(id);
+  const p = st.presence.get(id);
+  if (isInside(id)) {
+    showRes('inRes', 'bad', 'Déjà à l\'intérieur', label + ' est déjà dedans' + (p ? ' depuis ' + hm(p.at) : '') + '. Pour ressortir et revenir, il faut d\'abord scanner la sortie.');
+    return;
+  }
+  showRes('inRes', 'warn', 'Retour · ' + label, 'Sorti à ' + (p ? hm(p.at) : '?') + '. Vérifiez le tampon sur la main avant de laisser entrer.', [
+    { label: 'Tampon vérifié · entrer', run: async () => {
+      const r = await movePresence(id, true, label);
+      if (r.ok) showRes('inRes', 'ok', 'Retour validé', label + (r.offline ? ' · hors ligne' : ''));
+      else if (r.denied) showRes('inRes', 'bad', 'Refusé', 'Accès refusé.');
+      else showRes('inRes', 'bad', 'Déjà à l\'intérieur', label + ' vient d\'être validé sur un autre téléphone.');
+    } },
+    { label: 'Pas de tampon · refuser', run: () => showRes('inRes', 'bad', 'Retour refusé', label + ' · pas de tampon') }
+  ]);
+}
+async function exitScan(raw) {
+  const n = normalize(raw); if (!n) return;
+  let id, label;
+  if (n.kind === 'h') {
+    let h = st.hon.get(n.code);
+    if (!h && isOnline()) { try { const s = await timeout(getDoc(R('honneur', n.code)), 4000); if (s.exists()) { h = s.data(); st.hon.set(n.code, h); } } catch {} }
+    if (!h) { showRes('inRes', 'bad', 'Invitation inconnue', 'Le code ' + n.code + ' n\'existe pas.'); return; }
+    const places = +h.places || 1;
+    for (let i = 1; i <= places; i++) await refreshPresence(n.code + '-' + i);
+    let slot = 0;
+    for (let i = 1; i <= places; i++) if (st.scans.has(n.code + '-' + i) && isInside(n.code + '-' + i)) { slot = i; break; }
+    if (!slot) { showRes('inRes', 'warn', 'Personne à l\'intérieur', h.name + ' : aucune place de cette invitation n\'est dedans.'); return; }
+    id = n.code + '-' + slot; label = h.name + (places > 1 ? ' (place ' + slot + ')' : '');
+  } else {
+    id = n.code; label = 'N° ' + n.code;
+    if (!st.scans.has(id) && isOnline()) { try { const s = await timeout(getDoc(R('scans', id)), 4000); if (s.exists()) st.scans.set(id, s.data()); } catch {} }
+    if (!st.scans.has(id)) { showRes('inRes', 'warn', 'Jamais entré', label + ' n\'a pas été scanné à l\'entrée.'); return; }
+    await refreshPresence(id);
+    if (!isInside(id)) { const p = st.presence.get(id); showRes('inRes', 'warn', 'Déjà sorti', label + ' est noté sorti depuis ' + (p ? hm(p.at) : '?') + '.'); return; }
+  }
+  const r = await movePresence(id, false, label);
+  if (r.ok) showRes('inRes', 'warn', 'Sortie notée', label + '. Au retour : billet scanné ET tampon vérifié.' + (r.offline ? ' (hors ligne)' : ''));
+  else if (r.denied) showRes('inRes', 'bad', 'Refusé', 'Accès refusé.');
+  else showRes('inRes', 'warn', 'Déjà sorti', label + ' vient d\'être noté sorti sur un autre téléphone.');
+}
+
 /* ---------- ENTRÉE ---------- */
 async function enter(raw) {
   const n = normalize(raw); if (!n) return;
   if (n.kind === 'h') return enterHonneur(n.code);
   const code = n.code;
   if (!known(code)) { showRes('inRes', 'warn', 'Billet inconnu', 'N° ' + code + ' ne fait pas partie des billets prévus.'); return; }
-  const prev = st.scans.get(code);
-  if (prev) { showRes('inRes', 'bad', 'Déjà entré', 'N° ' + code + ' passé à ' + hm(prev.at) + ' · ' + (prev.by || '')); return; }
+  if (st.scans.has(code)) return returnFlow(code, 'N° ' + code);
   let v = st.ventes.get(code);
   if (!v && isOnline()) { try { const s = await timeout(getDoc(R('ventes', code)), 4000); if (s.exists()) { v = s.data(); st.ventes.set(code, v); } } catch {} }
   if (!v) {
@@ -481,14 +574,16 @@ async function admit(id, extra) {
     try {
       const prev = await timeout(runTransaction(db, async tx => {
         const s = await tx.get(ref); if (s.exists()) return s.data();
-        tx.set(ref, rec); return null;
+        tx.set(ref, rec);
+        tx.set(R('presence', id), { dedans: true, at: rec.at, by: rec.by, uid: st.uid, n: 0 });
+        return null;
       }), 6000);
-      if (prev) { st.scans.set(id, prev); showRes('inRes', 'bad', 'Déjà entré', 'N° ' + id + ' passé à ' + hm(prev.at) + ' · ' + (prev.by || '')); return false; }
+      if (prev) { st.scans.set(id, prev); returnFlow(id, extra.honneur ? extra.name + (extra.places > 1 ? ' (place ' + extra.slot + ')' : '') : 'N° ' + id); return 'retour'; }
       offline = false;
     } catch (e) { if (denied(e)) { showRes('inRes', 'bad', 'Déjà entré', id); return false; } }
   }
-  if (offline) setDoc(ref, rec).catch(() => conflict('scans', id, rec));
-  st.scans.set(id, rec); drawEntree();
+  if (offline) { setDoc(ref, rec).catch(() => conflict('scans', id, rec)); setDoc(R('presence', id), { dedans: true, at: rec.at, by: rec.by, uid: st.uid, n: 0 }).catch(() => {}); }
+  st.scans.set(id, rec); st.presence.set(id, { dedans: true, at: rec.at, by: rec.by }); drawEntree();
   const vip = extra.type === 'vip', hon = !!extra.honneur;
   const title = hon ? 'Invité d\'honneur' : vip ? 'VIP · Entrée validée' : 'Entrée validée';
   const sub = (hon ? extra.name + ' · place ' + extra.slot + '/' + extra.places : 'N° ' + id + (extra.type ? ' · ' + TYPES[extra.type].label : ' · vente non notée')) + (offline ? ' · hors ligne' : '');
@@ -508,22 +603,31 @@ async function enterHonneur(code) {
   }
   let slot = 0;
   for (let i = 1; i <= places; i++) if (!st.scans.has(code + '-' + i)) { slot = i; break; }
-  if (!slot) { showRes('inRes', 'bad', 'Invitation déjà utilisée', h.name + ' · ' + places + ' place' + (places > 1 ? 's' : '') + ' déjà entrée' + (places > 1 ? 's' : '')); return; }
+  if (!slot) {
+    // toutes les places sont déjà entrées : retour possible seulement pour une place notée « sortie »
+    for (let i = 1; i <= places; i++) await refreshPresence(code + '-' + i);
+    for (let i = 1; i <= places; i++) if (!isInside(code + '-' + i)) return returnFlow(code + '-' + i, h.name + (places > 1 ? ' (place ' + i + ')' : ''));
+    showRes('inRes', 'bad', 'Déjà à l\'intérieur', h.name + ' · ' + (places > 1 ? 'les ' + places + ' places sont dedans' : 'déjà dedans') + '. Pour ressortir et revenir, il faut d\'abord scanner la sortie.');
+    return;
+  }
   const ok = await admit(code + '-' + slot, { honneur: code, name: h.name, slot, places });
   if (ok === false && slot < places) enterHonneur(code);
 }
-$('fIn').addEventListener('submit', e => { e.preventDefault(); const v = $('inCode').value; $('inCode').value = ''; enter(v); });
+$('fIn').addEventListener('submit', e => { e.preventDefault(); const v = $('inCode').value; $('inCode').value = ''; doorMode === 'in' ? enter(v) : exitScan(v); });
 $('inCode').addEventListener('input', () => { const v = $('inCode').value; if (/^\d{4}$/.test(v) || /^H[A-Z0-9]{5}$/i.test(v) || /^V\d{3}$/i.test(v)) $('fIn').requestSubmit(); });
 
 function drawEntree() {
   const n = st.scans.size;
   let expected = st.ventes.size; for (const h of st.hon.values()) expected += +h.places || 1;
+  let out = 0; for (const id of st.scans.keys()) if (!isInside(id)) out++;
   $('nIn').textContent = n;
   $('barIn').style.width = expected ? Math.min(100, n / expected * 100) + '%' : '0';
   let vip = 0, hon = 0, nv = 0; for (const s of st.scans.values()) { if (s.honneur) hon++; else if (s.type === 'vip') vip++; if (s.nonVendu) nv++; }
-  $('inDetail').textContent = (expected ? 'sur ' + expected + ' attendus (billets vendus et invitations) · ' : '') + 'VIP ' + vip + ' · honneur ' + hon + (nv ? ' · ventes non notées ' + nv : '');
-  const last = [...st.scans.entries()].sort((a, b) => b[1].at - a[1].at).slice(0, 15);
-  $('inLog').innerHTML = last.length ? last.map(([id, s]) => `<li><span><b>${s.honneur ? esc(s.name) : 'N° ' + esc(id)}</b> ${s.honneur ? '<span class="tag h">Honneur</span>' : s.type === 'vip' ? '<span class="tag vip">VIP</span>' : s.nonVendu ? '<span class="tag">non noté</span>' : ''}</span><span class="muted">${hm(s.at)} · ${esc(s.by)}</span></li>`).join('') : '<li class="muted">Aucun passage pour l\'instant.</li>';
+  $('inDetail').textContent = (expected ? 'sur ' + expected + ' attendus · ' : '') + 'à l\'intérieur maintenant : ' + (n - out) + (out ? ' · sortis : ' + out : '') + ' · VIP ' + vip + ' · honneur ' + hon + (nv ? ' · ventes non notées ' + nv : '');
+  const ev = [...st.scans.entries()].map(([id, s]) => ({ at: s.at, by: s.by, html: `<b>${s.honneur ? esc(s.name) : 'N° ' + esc(id)}</b> ${s.honneur ? '<span class="tag h">Honneur</span>' : s.type === 'vip' ? '<span class="tag vip">VIP</span>' : s.nonVendu ? '<span class="tag">non noté</span>' : ''}` }))
+    .concat([...st.mouv.values()].map(m => ({ at: m.at, by: m.by, html: `<b>${esc(m.label || m.id)}</b> <span class="tag ${m.kind === 'sortie' ? '' : 's'}">${m.kind === 'sortie' ? 'Sortie' : 'Retour'}</span>` })))
+    .sort((a, b) => b.at - a.at).slice(0, 20);
+  $('inLog').innerHTML = ev.length ? ev.map(e => `<li><span>${e.html}</span><span class="muted">${hm(e.at)} · ${esc(e.by)}</span></li>`).join('') : '<li class="muted">Aucun passage pour l\'instant.</li>';
 }
 
 /* ---------- scanner caméra ---------- */
@@ -533,7 +637,7 @@ function onCode(text) {
   const n = normalize(text); const now = Date.now();
   if (!n || (n.code === lastCode && now - lastAt < 3500)) return;
   lastCode = n.code; lastAt = now;
-  if (scanMode === 'vendre') sell(n.code); else enter(text);
+  if (scanMode === 'vendre') sell(n.code); else if (doorMode === 'out') exitScan(text); else enter(text);
 }
 // Caméra en Full HD + mise au point continue : les QR des billets sont petits (1,5 cm), il faut assez de pixels
 let decoder = null;
@@ -562,7 +666,7 @@ function makeDecoder() {
 }
 async function openScan(mode) {
   scanMode = mode; pending = null; beep(true);
-  $('scanHint').textContent = (mode === 'vendre' ? 'Vente ' + TYPES[saleType].label : 'Entrée') + ' · QR dans le cadre, à 15-20 cm';
+  $('scanHint').textContent = (mode === 'vendre' ? 'Vente ' + TYPES[saleType].label : doorMode === 'out' ? 'SORTIE' : 'Entrée') + ' · QR dans le cadre, à 15-20 cm';
   $('scanner').classList.remove('hidden');
   const video = $('video');
   try {
@@ -835,13 +939,13 @@ $('resetBtn').addEventListener('click', async () => {
   if (Date.now() - resetArm > 4000) { resetArm = Date.now(); $('resetBtn').textContent = 'Appuyez encore pour confirmer'; setTimeout(() => $('resetBtn').textContent = RESET_TXT, 4000); return; }
   $('resetBtn').textContent = 'Effacement…';
   try {
-    for (const name of ['scans', 'ventes', 'doublons', 'annulations', 'remises', 'dotations']) {
+    for (const name of ['scans', 'ventes', 'doublons', 'annulations', 'remises', 'dotations', 'presence', 'mouvements']) {
       const snap = await getDocsFromServer(C(name));
       let batch = writeBatch(db), n = 0;
       for (const d of snap.docs) { batch.delete(d.ref); if (++n % 400 === 0) { await batch.commit(); batch = writeBatch(db); } }
       await batch.commit();
     }
-    st.scans.clear(); st.ventes.clear(); st.mine.clear(); st.myRem.clear(); st.myDot.clear(); drawMine(); drawEntree(); toast('Entrées, ventes et remises de test effacées.');
+    st.scans.clear(); st.presence.clear(); st.mouv.clear(); st.ventes.clear(); st.mine.clear(); st.myRem.clear(); st.myDot.clear(); drawMine(); drawEntree(); toast('Entrées, ventes et remises de test effacées.');
   } catch (err) { toast(denied(err) ? 'Réservé aux superviseurs.' : 'Effacement impossible : vérifiez la connexion.'); }
   $('resetBtn').textContent = RESET_TXT;
 });
@@ -863,6 +967,8 @@ function listen(name) {
   if (name === 'scans') keep(onSnapshot(C('scans'), s => { st.scans = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); drawHon(); }, () => {}));
   if (name === 'ventes') keep(onSnapshot(C('ventes'), s => { st.ventes = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); }, () => {}));
   if (name === 'honneur') keep(onSnapshot(C('honneur'), s => { st.hon = new Map(s.docs.map(d => [d.id, d.data()])); drawHon(); drawEntree(); }, () => {}));
+  if (name === 'presence') keep(onSnapshot(C('presence'), s => { st.presence = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); }, () => {}));
+  if (name === 'mouvements') keep(onSnapshot(C('mouvements'), s => { st.mouv = new Map(s.docs.map(d => [d.id, d.data()])); drawEntree(); }, () => {}));
   if (name === 'team') keep(onSnapshot(C('vendeurs'), s => { st.team = new Map(s.docs.map(d => [d.id, d.data()])); drawTeam(); }, () => {}));
 }
 function stopAll() { st.unsubs.forEach(u => { try { u(); } catch {} }); st.unsubs = []; st.live.clear(); }
