@@ -542,7 +542,7 @@ async function exitScan(raw) {
   }
   const r = await movePresence(id, false, label);
   if (r.ok) showRes('inRes', 'warn', 'Sortie notée', label + '. Au retour : billet scanné ET tampon vérifié.' + (r.offline ? ' (hors ligne)' : ''));
-  else if (r.denied) showRes('inRes', 'bad', 'Refusé', 'Accès refusé.');
+  else if (r.denied) showRes('inRes', 'bad', 'Sortie non enregistrée', 'Les sorties ne sont pas encore activées côté serveur. Prévenez un superviseur.');
   else showRes('inRes', 'warn', 'Déjà sorti', label + ' vient d\'être noté sorti sur un autre téléphone.');
 }
 
@@ -574,15 +574,15 @@ async function admit(id, extra) {
     try {
       const prev = await timeout(runTransaction(db, async tx => {
         const s = await tx.get(ref); if (s.exists()) return s.data();
-        tx.set(ref, rec);
-        tx.set(R('presence', id), { dedans: true, at: rec.at, by: rec.by, uid: st.uid, n: 0 });
-        return null;
+        tx.set(ref, rec); return null;
       }), 6000);
       if (prev) { st.scans.set(id, prev); returnFlow(id, extra.honneur ? extra.name + (extra.places > 1 ? ' (place ' + extra.slot + ')' : '') : 'N° ' + id); return 'retour'; }
       offline = false;
     } catch (e) { if (denied(e)) { showRes('inRes', 'bad', 'Déjà entré', id); return false; } }
   }
-  if (offline) { setDoc(ref, rec).catch(() => conflict('scans', id, rec)); setDoc(R('presence', id), { dedans: true, at: rec.at, by: rec.by, uid: st.uid, n: 0 }).catch(() => {}); }
+  if (offline) setDoc(ref, rec).catch(() => conflict('scans', id, rec));
+  // présence notée à part : si elle échoue, l'entrée reste valable (un billet entré compte comme « dedans »)
+  setDoc(R('presence', id), { dedans: true, at: rec.at, by: rec.by, uid: st.uid, n: 0 }).catch(() => {});
   st.scans.set(id, rec); st.presence.set(id, { dedans: true, at: rec.at, by: rec.by }); drawEntree();
   const vip = extra.type === 'vip', hon = !!extra.honneur;
   const title = hon ? 'Invité d\'honneur' : vip ? 'VIP · Entrée validée' : 'Entrée validée';
